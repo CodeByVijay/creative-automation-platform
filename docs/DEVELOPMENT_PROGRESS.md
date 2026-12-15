@@ -2,6 +2,24 @@
 
 **Current phase** Phase 3.1 AI Script and Storyboard Generation (plus Simplified Project-Local Configuration & Deployment), updated 15 December 2026.
 
+## Bulk Model Import and Product Source Drafts
+
+- Reproduced the original MariaDB browser submission. One model saved, and two returned HTTP 503 with `PDOException`, SQLSTATE `42000` and driver error `1064`. The native PDO failure occurred on the provider lookup's `FOR SHARE` before the model insert was prepared. Replaced it with `LOCK IN SHARE MODE` and added per-model savepoints covering the insert and audit entry.
+- Patched Chromium runs on MySQL 8.0.46 and MariaDB 10.11.14 submitted 1, 2, 5 and 17 models through the actual form. Both runs covered manual save and edit, shared settings and nullable prices, a duplicate introduced after model discovery, and injected insert and audit failures. Counts and committed rows matched, and the audit failure rolled back its model.
+- Reproduced Product Source connection loss across login with the original form. The current workflow saves verified connection details and encrypted credentials, records table selection and mapping progress in the Studio database, and promotes the draft only after current grant checks and sample reads. Both database engines passed initial connection, passwordless retest, per-step saves, refresh, logout/login, a new browser, preview, failed verification against an existing active source, stale-tab handling, promotion and draft discard.
+- Imported the fresh schema on both engines and reran the upgrade with saved draft and active rows. A legacy MariaDB single-table source created by the original form remained available after the upgrade and accepted a connection test with the existing encrypted password.
+- An isolated Apache 2.4.58 instance served PHP 8.3.37 over HTTPS. Chromium passed 27 page checks across 320, 360, 375, 390, 430, 768, 1024, 1440 and 1920px. Verified simulated catalog outage recovery, offline draft edits, password masking, rejection of write grants and sensitive objects, CSRF, and HTTP 403 on sampled protected paths. PHP 8.3 and 8.5 lint passed for 40 files.
+- Verification used disposable databases and a model-list fixture. Production PHP, database engine and authentication plugin, actual provider catalog, product grants, and Apache rules require hosting verification.
+
+## JavaScript, jQuery & Conditional UI Audit
+
+- **General Settings (`settings/general.php`)**: Fixed missing conditional visibility for `Nighttime Window Start` (`render_start`) and `Nighttime Window End` (`render_end`). Wrapped both in `#nighttimeWindowFields` and added jQuery `syncNighttimeWindow()` on `DOMContentLoaded`, `pageshow`, and `#render_schedule` `change` so the fields show only when `nighttime` is selected, hide and become non-required/disabled for `anytime`/`manual`, and preserve previously saved nighttime values server-side on POST when `render_schedule !== 'nighttime'`.
+- **API Provider (`settings/api_provider.php`)**: Reset `#presetHint` to its default instructional text when deselecting a preset (`value=""`).
+- **Product Source (`settings/product_source.php`)**: Added `#source_name` `change` handler to sync `#primary_key` `<select>` options from `columnsMap` when metadata is loaded, and added `.flt-op` `change` + initial sync to hide `.flt-val-wrap` (without disabling `flt_value[]` so POST array indices remain aligned) when `IS NULL` or `IS NOT NULL` is selected.
+- **Create Video Wizard (`videos/create.php`)**: Added initial-load calls to `updateModels()` and `updateVoices()`, guarded `selectedOptions[0]` accesses in `aspectRatio`, `promptTemplate`, and `voiceChoice` handlers, and validated `scene.duration_seconds` before `window.confirm()` when regenerating a single scene.
+- **Setup (`setup.php`)**: Added `aria-label` toggling (`Show password` / `Hide password`) to `.co-pw-toggle` for consistency with `index.php` and `profile.php`.
+- **Browser Verification**: Audited in isolated headless Chromium (`headless_shell`) against PHP 8.3.37 and disposable MySQL 8.0.46 across 60 page/viewport views (20 authenticated pages × desktop 1440px, tablet 768px, mobile 375px), plus login, General Settings save/refresh/preservation, API Provider conditional fields, Video Wizard steps/controls, Profile password toggles, desktop sidebar collapse, and mobile offcanvas drawer. Zero console errors, zero failed asset/network requests, and zero horizontal overflow. PHP syntax lint passed on all modified files.
+
 ## API Configuration and AI Models
 
 - Moved provider and model forms to dedicated pages with Back and Cancel links and save confirmation on the listings.

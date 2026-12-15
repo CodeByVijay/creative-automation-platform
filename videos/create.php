@@ -765,8 +765,9 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     aspectRatio.addEventListener('change', function () {
-        var size = aspectRatio.selectedOptions[0].dataset.size;
-        previewRatioBadge.textContent = aspectRatio.value + ' · ' + size;
+        var selected = aspectRatio.selectedOptions[0];
+        var size = selected && selected.dataset.size ? selected.dataset.size : '';
+        previewRatioBadge.textContent = size ? (aspectRatio.value + ' · ' + size) : aspectRatio.value;
         document.getElementById('summaryResolution').textContent = size;
         summaryAspect.textContent = aspectRatio.value;
     });
@@ -808,7 +809,8 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
     function showPromptInstructions() {
-        promptInstructions.value = promptTemplate.selectedOptions[0].dataset.instructions || '';
+        var selected = promptTemplate.selectedOptions[0];
+        promptInstructions.value = selected && selected.dataset.instructions ? selected.dataset.instructions : '';
         promptInstructions.hidden = promptTemplate.value === '';
     }
     function updateTemplates() {
@@ -827,14 +829,16 @@ document.addEventListener('DOMContentLoaded', function () {
     scriptProvider.addEventListener('change', updateModels);
     campaign.addEventListener('change', updateTemplates);
     promptTemplate.addEventListener('change', showPromptInstructions);
+    updateModels();
     updateTemplates();
+    updateVoices();
     [voiceProvider, voiceGender, voiceLanguage].forEach(function (filter) {
         filter.addEventListener('change', updateVoices);
     });
     if (voiceChoice) {
         voiceChoice.addEventListener('change', function () {
             var option = voiceChoice.selectedOptions[0];
-            if (option.dataset.speed) {
+            if (option && option.dataset.speed) {
                 voiceSpeed.value = option.dataset.speed;
                 voiceSpeed.dispatchEvent(new Event('input'));
             }
@@ -1003,6 +1007,11 @@ document.addEventListener('DOMContentLoaded', function () {
             showGenerationStatus('Choose up to five products in Step 1.', 'warning');
             return;
         }
+        var scene = sceneCard ? sceneValues(sceneCard) : null;
+        if (sceneCard && !scene.duration_seconds) {
+            showGenerationStatus('Enter the scene duration before regenerating.', 'warning');
+            return;
+        }
         var hasDraft = scriptEditor.value.trim() || Array.from(storyboardList.querySelectorAll('input, textarea')).some(function (field) {
             return field.value.trim();
         });
@@ -1018,11 +1027,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         selection.forEach(function (product) { form.append('products[]', product.value); });
         if (sceneCard) {
-            var scene = sceneValues(sceneCard);
-            if (!scene.duration_seconds) {
-                showGenerationStatus('Enter the scene duration before regenerating.', 'warning');
-                return;
-            }
             form.append('scene_duration', scene.duration_seconds);
             form.append('scene_context', JSON.stringify(scene));
         }

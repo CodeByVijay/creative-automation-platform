@@ -1,5 +1,5 @@
 -- Import into a new, empty CreativeOps database selected by the operator.
--- MySQL 8.x / InnoDB. Schema and initial values through Phase 3.1.
+-- MySQL 8.x or MariaDB 10.11 / InnoDB. Schema and initial values through Phase 3.1.
 CREATE TABLE admin_users (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
@@ -128,6 +128,16 @@ CREATE TABLE product_source_config (
     active TINYINT(1) NOT NULL DEFAULT 1,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE product_source_drafts (
+    id TINYINT UNSIGNED PRIMARY KEY,
+    revision BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    db_password TEXT NULL,
+    configuration MEDIUMTEXT NULL,
+    catalog_metadata MEDIUMTEXT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO product_source_drafts (id) VALUES (1);
 
 CREATE TABLE activity_logs (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

@@ -260,24 +260,20 @@ function product_catalog_sources(PDO $productDb, string $database, ?array $allow
 
     if ($grant['mode'] === 'table') {
         $sources = $grant['table_granted'];
-        if ($optionalCeiling) {
-            $sources = array_values(array_intersect($sources, $optionalCeiling));
-        }
-        return $sources;
+    } else {
+        // Database-level SELECT (e.g. cPanel): discover the catalog objects dynamically.
+        $dbTables = $productDb->prepare("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = ? AND TABLE_TYPE IN ('BASE TABLE', 'VIEW')
+            ORDER BY TABLE_NAME");
+        $dbTables->execute([$database]);
+        $sources = array_filter($dbTables->fetchAll(PDO::FETCH_COLUMN), 'product_identifier');
     }
-
-    // Database-level SELECT (e.g. cPanel): discover non-sensitive tables/views dynamically.
-    $dbTables = $productDb->prepare("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
-        WHERE TABLE_SCHEMA = ? AND TABLE_TYPE IN ('BASE TABLE', 'VIEW')
-        ORDER BY TABLE_NAME");
-    $dbTables->execute([$database]);
-    $allTables = array_values(array_filter($dbTables->fetchAll(PDO::FETCH_COLUMN), 'product_identifier'));
 
     if ($optionalCeiling) {
-        return array_values(array_intersect($allTables, $optionalCeiling));
+        $sources = array_intersect($sources, $optionalCeiling);
     }
 
-    return array_values(array_filter($allTables, static function (string $table): bool {
+    return array_values(array_filter($sources, static function (string $table): bool {
         return !product_sensitive_table_name($table);
     }));
 }

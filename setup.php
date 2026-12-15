@@ -298,6 +298,7 @@ include __DIR__ . '/includes/header.php';
                     var show = input.type === 'password';
                     input.type = show ? 'text' : 'password';
                     icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+                    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
                 });
             });
             </script>

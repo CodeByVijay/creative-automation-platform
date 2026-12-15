@@ -35,7 +35,8 @@ Run `php database/create_admin.php ADMIN_EMAIL "Administrator Name"` from the ap
 | `app_settings` | Workspace defaults, media sources, limits and preferences |
 | `api_providers`, `ai_models`, `voice_configurations` | Provider protocols, paths, encrypted credentials, model and voice IDs, generation parameters and INR rates |
 | `prompt_templates`, `brand_settings` | Reusable campaign instructions and video branding |
-| `product_source_config` | Catalog connection settings and product field mapping |
+| `product_source_config` | Last verified catalog connection settings, table relationships, field mappings and filters |
+| `product_source_drafts` | Saved connection and in-progress catalog settings, discovery metadata and edit revision |
 | `activity_logs` | Administrator, action, affected record, UTC time and changed field names |
 
 Configuration changes and their audit records commit together. Provider keys, extra headers and product database passwords use authenticated Sodium encryption with a random nonce and purpose-specific keys. Replace credentials from the admin panel. Key rotation requires decrypting with the old key and re-encrypting with the new key before switching, or re-entering all affected credentials after switching. Preserve the original key with encrypted database backups.
@@ -58,17 +59,19 @@ Studio supports both **single-table** and **multi-table** read-only product cata
 1. **Table/View-level `SELECT` grants (recommended when available):** Grant `SELECT` only on the intended product tables or approved views (for example, `GRANT SELECT ON shop_db.v_public_products TO 'catalog_ro'@'localhost';`).
 2. **cPanel shared hosting (database-level `SELECT`):** In **cPanel -> MySQL Databases -> Add User to Database**, assign a dedicated MySQL user with **only `SELECT`** checked. Studio dynamically discovers non-sensitive tables/views in the admin panel without requiring manual `config/private.php` edits, and restricts runtime queries strictly to the tables explicitly approved in **Product Source**. Note that application-level table filtering is **not** equivalent to database-level isolation: if the same database also holds `customers`, `orders`, or `payments`, use a dedicated catalog database or table-level grants for true MySQL-level isolation. Optional `product_allowed_tables` in `config/private.php` remains available as an extra server-side ceiling.
 
-The catalog picker and reads always reject global privileges, active roles, write grants (`INSERT`, `UPDATE`, `DELETE`, `ALTER`, etc.), administrative privileges, and `GRANT OPTION` on the account. Remote product hosts require the configured trusted TLS CA bundle and server certificate verification.
+The catalog picker and reads reject global privileges, active roles, write grants (`INSERT`, `UPDATE`, `DELETE`, `ALTER`, etc.), administrative privileges, and `GRANT OPTION` on the account. Sensitive table names are excluded under both permission models. Remote product hosts require the configured trusted TLS CA bundle and server certificate verification.
 
 At **Product Source**, administrators configure catalogs in 6 steps:
-1. **Connect Database** and load metadata.
-2. **Select Tables** (Primary Product Table + Primary Key, plus any Related Tables).
-3. **Configure Relationships** (`1:1`, `1:N`, `N:1`, direct or nested, including mapping tables), with automatic suggestions from `INFORMATION_SCHEMA.KEY_COLUMN_USAGE` foreign keys.
-4. **Map Fields & Filters** (product, category, variant, media, attribute, pricing, availability, and active/published status columns, plus safe parameterized filters).
+1. **Connect and Load Tables** verifies access and saves the connection immediately in the Studio database. **Test Connection** uses the encrypted saved password for the same connection when the field is blank.
+2. **Save Tables and Load Columns** saves the primary table and related tables in the draft and discovers their columns and foreign keys.
+3. **Save Relationships** saves direct and nested links. Studio suggests links from foreign keys when you select the tables.
+4. **Save Draft** stores field mappings and filters, including incomplete entries. Reopen **Product Source** after signing in to continue.
 5. **Preview Products** (up to 5 sample rows).
-6. **Verify and Save** (persisting `source_name`, `field_mapping`, and `relation_config` in `product_source_config`).
+6. **Verify and Save** checks current grants, mappings and sample reads before promoting the draft to `product_source_config`. The last verified source serves the Product Library and wizard until promotion succeeds. **Discard Draft** restores the editor to the last verified configuration.
 
-Existing installations upgrading from earlier versions should apply [database/upgrade_product_relations.sql](../database/upgrade_product_relations.sql) (idempotent) to add the `relation_config` column. Existing single-table configurations continue working without changes. The Product Library and video wizard can read up to 50 entries, and Studio continues to work during a catalog outage.
+**Not Configured** means there is no active source or connected draft. **Connected** means a verified connection has been saved and is ready for table selection. **Draft** indicates that table selection or later progress has been saved. **Configured** indicates a verified active source. **Connection Failed** shows a failed connection or grant check while retaining any saved configuration.
+
+Before updating PHP on an existing installation, apply [database/upgrade_product_source_drafts.sql](../database/upgrade_product_source_drafts.sql) to the **Studio database** as the schema installer. Apply [database/upgrade_product_relations.sql](../database/upgrade_product_relations.sql) first if `relation_config` is absent. These upgrades are idempotent. Grant the Studio web account `SELECT`, `INSERT` and `UPDATE` on `product_source_drafts` if you manage grants per table. Preserve the existing encryption key and product account grants. Existing single-table configurations and credentials load from `product_source_config`. The Product Library and video wizard can read up to 50 entries.
 
 ## Web access and sessions
 

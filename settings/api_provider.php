@@ -389,10 +389,12 @@ settings_alert($error);
     }
 
     if (presetSelect) {
+        var defaultPresetHint = presetHint ? presetHint.textContent : '';
         presetSelect.addEventListener('change', function () {
             var p = presets[presetSelect.value];
             if (presetEdit) presetEdit.hidden = !p || !p.edit_url;
             if (!p) {
+                if (presetHint) presetHint.textContent = defaultPresetHint;
                 return;
             }
             if (presetEdit && p.edit_url) presetEdit.href = p.edit_url;

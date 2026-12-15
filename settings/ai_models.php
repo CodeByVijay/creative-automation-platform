@@ -10,11 +10,18 @@ $list = $db->prepare('SELECT c.id, c.name, c.model_code, c.active, p.name AS pro
     FROM ai_models c INNER JOIN api_providers p ON p.id = c.provider_id ORDER BY c.name, c.id');
 $list->execute();
 $records = $list->fetchAll(PDO::FETCH_ASSOC);
+$importResult = $_SESSION['model_import_result'] ?? null;
+unset($_SESSION['model_import_result']);
 $pageTitle = 'AI Models';
 $pageSubtitle = 'Manage script models and token pricing';
 $activePage = 'set_models';
 include __DIR__ . '/../includes/header.php';
 ?>
+<?php if ($importResult): ?>
+    <div class="alert alert-<?= $importResult['failed'] ? 'warning' : 'success' ?> small" role="status">
+        <?= (int) $importResult['saved'] ?> imported, <?= (int) $importResult['skipped'] ?> skipped (already configured), <?= (int) $importResult['failed'] ?> failed.
+    </div>
+<?php endif; ?>
 <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
     <a href="<?= e(app_url('settings/api_configuration.php')) ?>" class="btn btn-outline-secondary align-content-center">API Configuration</a>
     <a href="<?= e(app_url('settings/ai_model.php')) ?>" class="btn btn-primary co-btn-primary"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add Model</a>

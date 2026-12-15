@@ -22,12 +22,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'timezone' => setting_choice('timezone', 'timezone', $timezones),
             'simultaneous_renders' => setting_integer('simultaneous_renders', 'Simultaneous renders', 1, 10),
             'render_schedule' => setting_choice('render_schedule', 'render schedule', $schedules),
-            'render_start' => setting_text('render_start', 'Window start', 5),
-            'render_end' => setting_text('render_end', 'Window end', 5),
             'temp_retention_hours' => setting_integer('temp_retention_hours', 'Temporary file retention', 1, 720),
             'media_source' => setting_choice('media_source', 'media source', $mediaSources),
             'media_cache_days' => setting_integer('media_cache_days', 'Media cache retention', 1, 365),
         ];
+        if ($values['render_schedule'] === 'nighttime') {
+            $values['render_start'] = setting_text('render_start', 'Window start', 5);
+            $values['render_end'] = setting_text('render_end', 'Window end', 5);
+        }
         if ($values['typical_min'] > $values['video_duration'] || $values['typical_max'] < $values['video_duration']) {
             throw new InvalidArgumentException('The typical range must contain the default duration.');
         }
@@ -37,14 +39,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new InvalidArgumentException('Resolution must use even dimensions that match the selected aspect ratio.');
         }
         $timePattern = '/\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z/';
-        if (!preg_match($timePattern, $values['render_start']) || !preg_match($timePattern, $values['render_end'])
-            || ($values['render_schedule'] === 'nighttime' && $values['render_start'] === $values['render_end'])) {
+        if ($values['render_schedule'] === 'nighttime'
+            && (!preg_match($timePattern, $values['render_start']) || !preg_match($timePattern, $values['render_end'])
+                || $values['render_start'] === $values['render_end'])) {
             throw new InvalidArgumentException('Enter a valid starting and ending time for the render window.');
         }
         $db->beginTransaction();
         $lock = $db->prepare('SELECT setting_key, setting_value FROM app_settings ORDER BY setting_key FOR UPDATE');
         $lock->execute();
         $previous = $lock->fetchAll(PDO::FETCH_KEY_PAIR);
+        if ($values['render_schedule'] !== 'nighttime') {
+            $values['render_start'] = $previous['render_start'] ?? '22:00';
+            $values['render_end'] = $previous['render_end'] ?? '06:00';
+        }
         $changed = changed_fields($previous, $values);
         $save = $db->prepare('UPDATE app_settings SET setting_value = ? WHERE setting_key = ?');
         foreach ($changed as $key) {
@@ -97,8 +104,18 @@ settings_alert($error);
                     <?php
                     settings_select('render_schedule', 'Preferred Schedule', $values['render_schedule'], $schedules);
                     settings_input('simultaneous_renders', 'Max Concurrent Renders', $values['simultaneous_renders'], 'number', 'min="1" max="10" required', 'Keep at 1 on shared hosting.');
-                    settings_input('render_start', 'Nighttime Window Start', $values['render_start'], 'time', 'required');
-                    settings_input('render_end', 'Nighttime Window End', $values['render_end'], 'time', 'required');
+                    $isNighttime = ($values['render_schedule'] ?? '') === 'nighttime';
+                    $nighttimeAttr = $isNighttime ? 'required' : 'disabled';
+                    ?>
+                    <div class="col-12" id="nighttimeWindowFields"<?= $isNighttime ? '' : ' hidden' ?>>
+                        <div class="row g-3">
+                            <?php
+                            settings_input('render_start', 'Nighttime Window Start', $values['render_start'], 'time', $nighttimeAttr);
+                            settings_input('render_end', 'Nighttime Window End', $values['render_end'], 'time', $nighttimeAttr);
+                            ?>
+                        </div>
+                    </div>
+                    <?php
                     settings_input('temp_retention_hours', 'Temporary File Retention (Hours)', $values['temp_retention_hours'], 'number', 'min="1" max="720" required');
                     ?>
                     <div class="col-12"><button type="submit" class="btn btn-primary co-btn-primary"><i class="bi bi-check2 me-1"></i>Save General Settings</button></div>
@@ -118,4 +135,19 @@ settings_alert($error);
         <a href="<?= e(app_url('settings/activity.php')) ?>" class="btn btn-outline-secondary mt-3">View Configuration History</a>
     </div>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function syncNighttimeWindow() {
+        var isNighttime = $('#render_schedule').val() === 'nighttime';
+        $('#nighttimeWindowFields').prop('hidden', !isNighttime);
+        $('#render_start, #render_end').prop({
+            required: isNighttime,
+            disabled: !isNighttime
+        });
+    }
+    $('#render_schedule').on('change', syncNighttimeWindow);
+    window.addEventListener('pageshow', syncNighttimeWindow);
+    syncNighttimeWindow();
+});
+</script>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

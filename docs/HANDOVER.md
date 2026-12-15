@@ -1,5 +1,18 @@
 # Agent Handover
 
+## Bulk Model Import and Product Source Drafts
+
+- The bulk-only provider locking read used `FOR SHARE`, which MariaDB 10.11 rejected during native PDO preparation with SQLSTATE `42000` and driver error `1064` near `SHARE`. The original one-model form saved successfully because it bypassed that read. `LOCK IN SHARE MODE` preserves the provider lock on MySQL and MariaDB. Each bulk insert and its audit entry share a savepoint. A duplicate provider/model pair is skipped, and the listing reports imported, skipped and failed counts.
+- Install [database/upgrade_product_source_drafts.sql](../database/upgrade_product_source_drafts.sql) in the Studio database before updating PHP. Use [the product relations upgrade](../database/upgrade_product_relations.sql) first if `relation_config` is absent. Fresh installations get the draft table from `schema.sql`. Preserve `config/private.php` and the existing encryption key.
+- Product Source previously kept an inspected connection in `$_SESSION['product_source_draft']`, cleared it on GET, and wrote only final configurations to the Studio database. Successful connection tests now store the encrypted password and metadata in the Studio draft. Table, relationship and mapping saves survive session changes, and preview uses the saved draft. The active source continues to serve the library until verified promotion. A draft revision rejects stale form submissions.
+- Production database engine, PHP runtime, product grants and provider catalog remain to be checked by the operator. See [Development Progress](DEVELOPMENT_PROGRESS.md) for the disposable verification and [README](../README.md) for rollout steps.
+
+## JavaScript, jQuery & Conditional UI Audit
+
+- `settings/general.php` now conditionally shows `#nighttimeWindowFields` (`render_start`, `render_end`) only when `render_schedule === 'nighttime'`, disables/unrequires them when hidden, and preserves previously saved `render_start` and `render_end` values on POST when saving `anytime` or `manual`.
+- `settings/product_source.php` dynamically updates `#primary_key` on `#source_name` change when `columnsMap` is loaded and hides `.flt-val-wrap` for `IS NULL` / `IS NOT NULL` filter operators while keeping `flt_value[]` enabled for server-side index alignment.
+- `videos/create.php` filters models and voices on initial page load and guards `selectedOptions[0]` lookups. `settings/api_provider.php` resets `#presetHint` when clearing the preset dropdown, and `setup.php` updates `aria-label` on password visibility toggles.
+
 ## API Configuration and AI Models
 
 - The listings link to dedicated add and edit pages. Successful saves return to the respective listing. Existing add and edit links to the listings redirect to the new pages.
@@ -36,7 +49,7 @@
 The interrupted preset, catalog and prompt UI was completed in the existing workspace. The first local commit already contained the interrupted code. Use `git diff` against that baseline for the continuation changes.
 
 - **API Configuration** supports editable Auvryn Claude, Sarvam AI, Pixabay and custom presets on add and edit. Existing saved values load first. Review the Auvryn account's expected gateway before entering a key. Provider enablement is a saved setting, and live connection tests belong to the provider adapters.
-- **Product Source** keeps an encrypted connection draft in the administrator's PHP session for up to ten minutes. Mapping and reads use MySQL objects with direct SELECT grants. Use explicitly approved views or tables. Replace legacy database-wide grants with scoped grants before using those connections with Phase 2.2.
+- Phase 2.2 used a ten-minute encrypted PHP session draft for **Product Source**. The current workflow persists drafts in the Studio database. Mapping and reads use approved catalog objects.
 - **Prompt Templates** supports creation, editing, category filtering, enabling and disabling. The video wizard loads active instructions by campaign category. Saved general settings drive the initial media tab and render preference displays. Usage enforcement, media downloads and queue execution require their later modules.
 - Phase 2.2 passed functional batches and 216 responsive views on isolated MySQL and headless Chromium. The local Apache vhost serves PHP 7.3 and ignores `.htaccess`. Owner-only access now covers the local Git directory, and HTTP checks returned 403 for restricted files on both Apache configurations. The PHP 7.3 driver rejected default MySQL 8.4 authentication. PHP 8.3 and 8.5 connected successfully. Use an actively supported PHP runtime and current MySQL authentication for hosting.
 - The two abandoned test services on ports 8099 and 33071 were stopped. The existing Playwright installation in `/tmp/co-ui-test` was reused with temporary fixtures. See [Development Progress](DEVELOPMENT_PROGRESS.md) for results.

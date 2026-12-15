@@ -16,7 +16,7 @@ class ChatModelListUnsupported extends ChatProviderError
 function chat_provider(PDO $db, int $id, bool $enabled = true, bool $lock = false): array
 {
     $query = $db->prepare("SELECT id, service_type, active, chat_protocol, base_url, endpoint, models_endpoint,
-        auth_method, auth_name, api_key, headers, timeout_seconds FROM api_providers WHERE id = ?" . ($lock ? ' FOR SHARE' : ''));
+        auth_method, auth_name, api_key, headers, timeout_seconds FROM api_providers WHERE id = ?" . ($lock ? ' LOCK IN SHARE MODE' : ''));
     $query->execute([$id]);
     $provider = $query->fetch(PDO::FETCH_ASSOC);
     if (!$provider || $provider['service_type'] !== 'script'

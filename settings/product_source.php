@@ -9,42 +9,57 @@ $relTypes = product_relationship_types();
 $relRoles = product_relationship_roles();
 $filterOps = product_filter_operators();
 
+$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+if ($isPost) {
+    require_csrf();
+}
+$action = $isPost ? post_value('action') : '';
+$draftRow = [];
+try {
+    $query = $db->prepare('SELECT revision, db_password, configuration, catalog_metadata FROM product_source_drafts WHERE id = 1');
+    $query->execute();
+    $draftRow = $query->fetch(PDO::FETCH_ASSOC) ?: [];
+} catch (PDOException $exception) {
+    $error = settings_error($exception);
+}
 $source = product_source($db) ?? [];
-$savedRelConfig = product_decode_relation_config($source['relation_config'] ?? null);
+$hasDraft = isset($draftRow['configuration']);
+$savedDraft = json_decode($draftRow['configuration'] ?? '{}', true);
+$editor = $hasDraft ? $savedDraft + ['db_password' => $draftRow['db_password']] : $source;
+$savedRelConfig = json_decode($editor['relation_config'] ?? '{}', true);
 
 $form = [
-    'db_host' => $source['db_host'] ?? '',
-    'db_port' => $source['db_port'] ?? 3306,
-    'db_name' => $source['db_name'] ?? '',
-    'db_username' => $source['db_username'] ?? '',
-    'source_name' => $savedRelConfig['primary_table'] ?? ($source['source_name'] ?? ''),
+    'db_host' => $editor['db_host'] ?? '',
+    'db_port' => $editor['db_port'] ?? 3306,
+    'db_name' => $editor['db_name'] ?? '',
+    'db_username' => $editor['db_username'] ?? '',
+    'source_name' => $editor['source_name'] ?? '',
     'primary_key' => $savedRelConfig['primary_key'] ?? 'id',
-    'image_base_url' => $source['image_base_url'] ?? '',
-    'website_url' => $source['website_url'] ?? '',
+    'image_base_url' => $editor['image_base_url'] ?? '',
+    'website_url' => $editor['website_url'] ?? '',
 ];
 
-$mapping = json_decode($source['field_mapping'] ?? '{}', true);
-if (!is_array($mapping)) {
-    $mapping = [];
+$mapping = json_decode($editor['field_mapping'] ?? '{}', true) ?: [];
+if (!isset($savedRelConfig['primary_key']) && isset($mapping['id'])) {
+    [, $form['primary_key']] = product_parse_mapped_field($mapping['id'], $form['source_name']);
 }
-
-$selectedRelated = [];
-if ($savedRelConfig && !empty($savedRelConfig['approved_tables'])) {
-    foreach ($savedRelConfig['approved_tables'] as $tbl) {
-        if ($tbl !== $form['source_name']) {
-            $selectedRelated[] = (string) $tbl;
-        }
-    }
-}
-$relations = is_array($savedRelConfig['relations'] ?? null) ? $savedRelConfig['relations'] : [];
-$filters = is_array($savedRelConfig['filters'] ?? null) ? $savedRelConfig['filters'] : [];
-
-$availableTables = [];
-$columnsMap = [];
-$suggestedFks = [];
+$selectedRelated = array_values(array_diff($savedRelConfig['approved_tables'] ?? [], [$form['source_name']]));
+$relations = $savedRelConfig['relations'] ?? [];
+$filters = $savedRelConfig['filters'] ?? [];
+$metadata = json_decode($draftRow['catalog_metadata'] ?? '{}', true) ?: [];
 $previewRows = [];
 $catalogStatusError = '';
-$grantMode = '';
+$passwordSaved = !empty($editor['db_password']);
+
+function lock_product_source_draft(PDO $db, string $revision): void
+{
+    $db->beginTransaction();
+    $lock = $db->prepare('SELECT revision FROM product_source_drafts WHERE id = 1 FOR UPDATE');
+    $lock->execute();
+    if ((string) $lock->fetchColumn() !== $revision) {
+        throw new InvalidArgumentException('The product source changed in another tab or session. Reload to see the latest saved settings.');
+    }
+}
 
 function parse_posted_relations(): array
 {
@@ -106,234 +121,278 @@ function parse_posted_filters(): array
     return $out;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    require_csrf();
-    $action = post_value('action');
-    try {
-        if ($action === 'disconnect') {
-            $db->beginTransaction();
-            $lock = $db->prepare('SELECT active FROM product_source_config WHERE id = 1 FOR UPDATE');
-            $lock->execute();
-            if ($lock->fetchColumn()) {
+function product_editor_options(array $options, string $selected): void
+{
+    if (!in_array($selected, $options, true)) {
+        $label = $selected === '' ? 'Choose an option' : $selected . ' (unavailable)';
+        echo '<option value="' . e($selected) . '" selected>' . e($label) . '</option>';
+    }
+    foreach ($options as $option) {
+        echo '<option value="' . e($option) . '"' . selected_option($selected, $option) . '>' . e($option) . '</option>';
+    }
+}
+
+try {
+    $revision = (string) ($draftRow['revision'] ?? '');
+    $connectionFields = array_intersect_key($form, array_flip(['db_host', 'db_port', 'db_name', 'db_username']));
+    $effectivePassword = $editor['db_password'] ?? '';
+    $matchesConnection = true;
+    $password = '';
+
+    if ($isPost && $draftRow) {
+        if (post_value('revision') !== $revision) {
+            throw new InvalidArgumentException('The product source changed in another tab or session. Reload to see the latest saved settings.');
+        }
+        if ($action === 'disconnect' || $action === 'discard') {
+            lock_product_source_draft($db, $revision);
+            if ($action === 'disconnect' && !empty($source['active'])) {
                 $db->prepare('UPDATE product_source_config SET active = 0 WHERE id = 1')->execute();
                 audit_change($db, (int) $admin['id'], 'disconnected', 'product_source', 1, ['active']);
+                $db->prepare('UPDATE product_source_drafts SET revision = revision + 1 WHERE id = 1')->execute();
+            } elseif ($action === 'discard' && $hasDraft) {
+                $db->prepare('UPDATE product_source_drafts SET revision = revision + 1, db_password = NULL,
+                    configuration = NULL, catalog_metadata = NULL WHERE id = 1')->execute();
+                audit_change($db, (int) $admin['id'], 'discarded', 'product_source_draft', 1,
+                    array_merge(array_keys($savedDraft), ['db_password', 'catalog_metadata']));
             }
             $db->commit();
-            unset($_SESSION['product_source_draft']);
-            flash_success('Product source disconnected.');
+            flash_success($action === 'discard' ? 'Product source draft discarded.' : 'Product source disconnected.');
             redirect_to('settings/product_source.php');
+        }
+
+        if (!in_array($action, ['connect', 'tables', 'draft', 'preview', 'save'], true)) {
+            throw new InvalidArgumentException('Choose a product source action.');
         }
 
         $form['db_host'] = setting_text('db_host', 'Database host', 253);
         $form['db_port'] = setting_integer('db_port', 'Database port', 1, 65535);
         $form['db_name'] = setting_text('db_name', 'Database name', 64);
         $form['db_username'] = setting_text('db_username', 'Database username', 128);
-        $form['source_name'] = setting_text('source_name', 'Primary product table or view', 64, $action !== 'inspect');
-        $form['primary_key'] = setting_text('primary_key', 'Primary key column', 64, false) ?: 'id';
-        $form['image_base_url'] = setting_text('image_base_url', 'Product image base URL', 512, false);
-        $form['website_url'] = setting_text('website_url', 'Business website URL', 512, false);
-
-        $rawRelated = $_POST['related_tables'] ?? [];
-        $selectedRelated = is_array($rawRelated)
-            ? array_values(array_unique(array_filter(array_map('strval', $rawRelated), static fn(string $t): bool => $t !== '' && $t !== $form['source_name'] && product_identifier($t))))
-            : [];
-        $relations = parse_posted_relations();
-        $filters = parse_posted_filters();
-
-        $mapping = [];
-        foreach ($fields as $key => $label) {
-            $column = setting_text('field_' . $key, $label . ' column', 129, false);
-            if ($column !== '') {
-                [$mTbl, $mCol] = product_parse_mapped_field($column, $form['source_name']);
-                if (!product_identifier($mTbl) || !product_identifier($mCol)) {
-                    throw new InvalidArgumentException('Enter a valid column mapping for ' . $label . '.');
-                }
-                $mapping[$key] = $column;
-            }
-        }
-
+        $connectionFields = array_intersect_key($form, $connectionFields);
+        $matchesConnection = !changed_fields($editor, $connectionFields);
+        $passwordSaved = $passwordSaved && $matchesConnection;
         $password = post_value('db_password');
         if (strlen($password) > 1024 || strpos($password, "\0") !== false) {
             throw new InvalidArgumentException('Enter a valid database password.');
         }
-        $connection = array_intersect_key($form, array_flip(['db_host', 'db_port', 'db_name', 'db_username']));
-        $draft = $_SESSION['product_source_draft'] ?? [];
-        $matchesDraft = ($draft['expires'] ?? 0) > time() && $draft['connection'] === $connection;
-        $usesSavedPassword = false;
+        if ($action !== 'connect' && (!$matchesConnection || $password !== '')) {
+            throw new InvalidArgumentException('Test the new connection details in Step 1 before continuing.');
+        }
         if ($password !== '') {
             $effectivePassword = encrypted_setting($password, 'product-password');
-        } elseif ($matchesDraft) {
-            $effectivePassword = $draft['password'];
-        } elseif (!empty($source['db_password']) && !changed_fields($source, $connection)) {
-            $effectivePassword = $source['db_password'];
-            $usesSavedPassword = true;
-        } else {
+        } elseif (!$passwordSaved) {
             throw new InvalidArgumentException('Enter the password for this product database account.');
         }
 
+        if ($action === 'connect' && !$matchesConnection) {
+            $form['source_name'] = '';
+            $form['primary_key'] = 'id';
+            $selectedRelated = $relations = $filters = $mapping = $metadata = [];
+        } elseif ($action !== 'connect') {
+            $form['source_name'] = setting_text('source_name', 'Primary product table or view', 64, false);
+            $form['primary_key'] = setting_text('primary_key', 'Primary key column', 64, false) ?: 'id';
+            $form['image_base_url'] = setting_text('image_base_url', 'Product image base URL', 512, false);
+            $form['website_url'] = setting_text('website_url', 'Business website URL', 512, false);
+
+            $rawRelated = $_POST['related_tables'] ?? [];
+            $selectedRelated = is_array($rawRelated) ? array_values(array_unique(array_filter($rawRelated,
+                static fn($table): bool => is_string($table) && $table !== $form['source_name'] && product_identifier($table)))) : [];
+            $relations = parse_posted_relations();
+            $filters = parse_posted_filters();
+            $mapping = [];
+            foreach ($fields as $key => $label) {
+                $column = setting_text('field_' . $key, $label . ' column', 129, false);
+                if ($column !== '') {
+                    $mapping[$key] = $column;
+                }
+            }
+        }
+    }
+
+    $requestedTables = array_values(array_filter(array_merge([$form['source_name']], $selectedRelated)));
+    $productDb = null;
+    if ($effectivePassword !== '') {
         try {
             $productDb = connect_product_database($form + ['db_password' => $effectivePassword]);
-        } catch (PDOException $exception) {
-            throw product_database_connection_error($exception);
-        }
-        try {
-            $grantInfo = product_account_grant_mode($productDb, $form['db_name']);
-            $grantMode = $grantInfo['mode'];
-            $availableTables = product_catalog_sources($productDb, $form['db_name']);
-        } catch (PDOException $exception) {
-            throw new InvalidArgumentException('Insufficient permissions to inspect catalog metadata on this database.');
-        }
-        if (!$availableTables) {
-            throw new InvalidArgumentException('No eligible catalog tables or views were found for this account.');
-        }
-        if (!$usesSavedPassword) {
-            $_SESSION['product_source_draft'] = [
-                'connection' => $connection, 'password' => $effectivePassword, 'expires' => time() + 600,
+            $grantMode = product_account_grant_mode($productDb, $form['db_name'])['mode'];
+            $tables = product_catalog_sources($productDb, $form['db_name']);
+            if (!$tables) {
+                throw new InvalidArgumentException('No eligible catalog tables or views were found for this account.');
+            }
+            $approved = array_values(array_intersect($requestedTables, $tables));
+            $metadata = [
+                'tables' => $tables,
+                'columns' => product_catalog_columns_map($productDb, $form['db_name'], $approved),
+                'foreign_keys' => product_catalog_foreign_keys($productDb, $form['db_name'], $approved),
+                'grant_mode' => $grantMode,
             ];
+        } catch (PDOException $exception) {
+            $catalogStatusError = product_database_connection_error($exception)->getMessage();
+        } catch (InvalidArgumentException $exception) {
+            $catalogStatusError = $exception->getMessage();
+        } catch (RuntimeException $exception) {
+            $catalogStatusError = 'The product database credentials are unavailable. Check the saved connection details.';
         }
+    }
 
-        if ($action === 'inspect' && $form['source_name'] === '' && count($availableTables) === 1) {
-            $form['source_name'] = $availableTables[0];
+    if ($isPost && $draftRow) {
+        if ($catalogStatusError !== '') {
+            // A previously verified draft can still store edits during a catalog outage.
+            if ($action !== 'draft' || !$hasDraft) {
+                throw new InvalidArgumentException($catalogStatusError);
+            }
         }
-        $approvedTables = [];
-        if ($form['source_name'] !== '') {
-            if (!in_array($form['source_name'], $availableTables, true)) {
-                throw new InvalidArgumentException('Select an approved primary table or view from the catalog list.');
+        if ($action === 'tables' && $form['source_name'] === '') {
+            throw new InvalidArgumentException('Choose a primary product table or view.');
+        }
+        if ($action !== 'connect' && array_diff($requestedTables, $metadata['tables'] ?? [])) {
+            throw new InvalidArgumentException('Choose primary and related tables from the approved catalog list.');
+        }
+        if ($action === 'connect' && !$hasDraft && !empty($source['active']) && $matchesConnection && $password === '') {
+            flash_success('Saved connection verified.');
+            redirect_to('settings/product_source.php');
+        }
+        if ($action === 'tables') {
+            $primaryColumns = $metadata['columns'][$form['source_name']] ?? [];
+            if ($primaryColumns && !in_array($form['primary_key'], $primaryColumns, true)) {
+                $form['primary_key'] = $primaryColumns[0];
             }
-            $approvedTables = [$form['source_name']];
-            foreach ($selectedRelated as $relTbl) {
-                if (!in_array($relTbl, $availableTables, true)) {
-                    throw new InvalidArgumentException('Related table "' . $relTbl . '" is not in the approved catalog list.');
-                }
-                $approvedTables[] = $relTbl;
-            }
-            $approvedTables = array_values(array_unique($approvedTables));
-            $columnsMap = product_catalog_columns_map($productDb, $form['db_name'], $approvedTables);
-            $suggestedFks = product_catalog_foreign_keys($productDb, $form['db_name'], $approvedTables);
-
-            // Auto-suggest relationships on inspect if user selected related tables and hasn't added relations yet.
-            if ($action === 'inspect' && !$relations && $suggestedFks) {
-                foreach ($suggestedFks as $fk) {
+            if (!$relations) {
+                foreach ($metadata['foreign_keys'] as $fk) {
                     if ($fk['referenced_table'] === $form['source_name']) {
                         $relations[] = [
-                            'source_table' => $fk['referenced_table'],
-                            'source_column' => $fk['referenced_column'],
-                            'target_table' => $fk['table'],
-                            'target_column' => $fk['column'],
-                            'type' => 'one_to_many',
-                            'role' => 'general',
+                            'source_table' => $fk['referenced_table'], 'source_column' => $fk['referenced_column'],
+                            'target_table' => $fk['table'], 'target_column' => $fk['column'],
+                            'type' => 'one_to_many', 'role' => 'general',
                         ];
                     } elseif ($fk['table'] === $form['source_name']) {
                         $relations[] = [
-                            'source_table' => $fk['table'],
-                            'source_column' => $fk['column'],
-                            'target_table' => $fk['referenced_table'],
-                            'target_column' => $fk['referenced_column'],
-                            'type' => 'many_to_one',
-                            'role' => 'general',
+                            'source_table' => $fk['table'], 'source_column' => $fk['column'],
+                            'target_table' => $fk['referenced_table'], 'target_column' => $fk['referenced_column'],
+                            'type' => 'many_to_one', 'role' => 'general',
                         ];
                     }
                 }
             }
         }
 
-        $isMulti = count($approvedTables) > 1 || count($relations) > 0 || count($filters) > 0;
-        $relationConfigJson = $isMulti ? json_encode([
-            'primary_table' => $form['source_name'],
-            'primary_key' => $form['primary_key'],
-            'approved_tables' => $approvedTables,
-            'relations' => $relations,
-            'filters' => $filters,
-        ], JSON_THROW_ON_ERROR) : null;
+        $values = $connectionFields + [
+            'source_name' => $form['source_name'],
+            'field_mapping' => json_encode($mapping, JSON_THROW_ON_ERROR),
+            'relation_config' => json_encode([
+                'primary_table' => $form['source_name'], 'primary_key' => $form['primary_key'],
+                'approved_tables' => $requestedTables, 'relations' => $relations, 'filters' => $filters,
+            ], JSON_THROW_ON_ERROR),
+            'image_base_url' => $form['image_base_url'],
+            'website_url' => $form['website_url'],
+            'db_password' => $effectivePassword,
+        ];
+        $savedValues = $savedDraft + ['db_password' => $draftRow['db_password']];
+        $catalogJson = json_encode($metadata, JSON_THROW_ON_ERROR);
+        $changed = changed_fields($savedValues + ['catalog_metadata' => $draftRow['catalog_metadata']],
+            $values + ['catalog_metadata' => $catalogJson]);
+        lock_product_source_draft($db, $revision);
+        if ($changed) {
+            $configuration = $values;
+            unset($configuration['db_password']);
+            $db->prepare('UPDATE product_source_drafts SET revision = revision + 1, db_password = ?,
+                configuration = ?, catalog_metadata = ? WHERE id = 1')
+                ->execute([$effectivePassword, json_encode($configuration, JSON_THROW_ON_ERROR), $catalogJson]);
+            audit_change($db, (int) $admin['id'], 'saved', 'product_source_draft', 1, $changed);
+            $revision = (string) ((int) $revision + 1);
+        }
+        $db->commit();
+        $hasDraft = $passwordSaved = true;
+        $savedDraft = $values;
 
-        if ($action === 'inspect') {
-            $inspectMessage = $columnsMap
-                ? 'Metadata loaded for ' . count($approvedTables) . ' table(s). Configure relationships, field mappings and filters below.'
-                : 'Database connection verified. Select your primary and related tables in Step 2, then load metadata.';
-        } elseif ($action === 'preview') {
-            $previewValues = $form + [
-                'db_password' => $effectivePassword,
-                'field_mapping' => json_encode($mapping, JSON_THROW_ON_ERROR),
-                'relation_config' => $relationConfigJson,
+        if ($action === 'preview') {
+            redirect_to('settings/product_source.php?preview=1#catalog-preview');
+        }
+        if ($action !== 'save') {
+            $messages = [
+                'connect' => 'Connection verified and saved.',
+                'tables' => 'Table selection saved. Review the relationships and map your fields.',
+                'draft' => 'Product source draft saved.',
             ];
-            $previewRows = product_catalog($previewValues, 5, $productDb);
-            $inspectMessage = 'Preview loaded (' . count($previewRows) . ' sample product(s)). Review and click Verify and Save when ready.';
-        } else {
-            $form['image_base_url'] = public_https_url($form['image_base_url'], 'Product image base URL');
-            $form['website_url'] = public_https_url($form['website_url'], 'Business website URL');
-            $values = [
-                'db_host' => $form['db_host'],
-                'db_port' => $form['db_port'],
-                'db_name' => $form['db_name'],
-                'db_username' => $form['db_username'],
-                'db_password' => $effectivePassword,
-                'source_name' => $form['source_name'],
-                'field_mapping' => json_encode($mapping, JSON_THROW_ON_ERROR),
-                'relation_config' => $relationConfigJson,
-                'image_base_url' => $form['image_base_url'],
-                'website_url' => $form['website_url'],
-                'active' => 1,
-            ];
-            try {
-                product_catalog($values, 5, $productDb);
-            } catch (PDOException $exception) {
-                throw new InvalidArgumentException('Unable to read the mapped tables or columns. Check grants, join keys and filters.');
-            }
-
-            $db->beginTransaction();
-            $lock = $db->prepare('SELECT * FROM product_source_config WHERE id = 1 FOR UPDATE');
-            $lock->execute();
-            $previous = $lock->fetch(PDO::FETCH_ASSOC) ?: [];
-            if ($usesSavedPassword && ($previous['db_password'] ?? '') !== $effectivePassword) {
-                throw new InvalidArgumentException('The saved source changed. Reload and review it before saving.');
-            }
-            $changed = changed_fields($previous, $values);
-            if ($changed) {
-                if ($previous) {
-                    $save = $db->prepare('UPDATE product_source_config SET db_host = :db_host, db_port = :db_port, db_name = :db_name,
-                        db_username = :db_username, db_password = :db_password, source_name = :source_name, field_mapping = :field_mapping,
-                        relation_config = :relation_config, image_base_url = :image_base_url, website_url = :website_url, active = :active WHERE id = 1');
-                } else {
-                    $save = $db->prepare('INSERT INTO product_source_config (id, db_host, db_port, db_name, db_username,
-                        db_password, source_name, field_mapping, relation_config, image_base_url, website_url, active) VALUES
-                        (1, :db_host, :db_port, :db_name, :db_username, :db_password, :source_name, :field_mapping, :relation_config, :image_base_url, :website_url, :active)');
-                }
-                $save->execute($values);
-                audit_change($db, (int) $admin['id'], $previous ? 'updated' : 'created', 'product_source', 1, $changed);
-            }
-            $db->commit();
-            unset($_SESSION['product_source_draft']);
-            flash_success('Product source verified and saved.');
+            flash_success($messages[$action]);
             redirect_to('settings/product_source.php');
         }
-    } catch (Throwable $exception) {
-        if ($db->inTransaction()) {
-            $db->rollBack();
+
+        $values['image_base_url'] = public_https_url($values['image_base_url'], 'Product image base URL');
+        $values['website_url'] = public_https_url($values['website_url'], 'Business website URL');
+        try {
+            product_catalog($values, 5, $productDb);
+        } catch (PDOException $exception) {
+            throw new InvalidArgumentException('Unable to read the mapped tables or columns. Check grants, join keys and filters.');
         }
+
+        $values['active'] = 1;
+        lock_product_source_draft($db, $revision);
+        $previous = product_source($db) ?? [];
+        $changed = changed_fields($previous, $values);
+        if ($changed) {
+            if ($previous) {
+                $save = $db->prepare('UPDATE product_source_config SET db_host = :db_host, db_port = :db_port, db_name = :db_name,
+                    db_username = :db_username, db_password = :db_password, source_name = :source_name, field_mapping = :field_mapping,
+                    relation_config = :relation_config, image_base_url = :image_base_url, website_url = :website_url, active = :active WHERE id = 1');
+            } else {
+                $save = $db->prepare('INSERT INTO product_source_config (id, db_host, db_port, db_name, db_username,
+                    db_password, source_name, field_mapping, relation_config, image_base_url, website_url, active) VALUES
+                    (1, :db_host, :db_port, :db_name, :db_username, :db_password, :source_name, :field_mapping,
+                    :relation_config, :image_base_url, :website_url, :active)');
+            }
+            $save->execute($values);
+            audit_change($db, (int) $admin['id'], $previous ? 'updated' : 'created', 'product_source', 1, $changed);
+        }
+        $db->prepare('UPDATE product_source_drafts SET revision = revision + 1, db_password = NULL,
+            configuration = NULL, catalog_metadata = NULL WHERE id = 1')->execute();
+        $db->commit();
+        flash_success('Product source verified and saved.');
+        redirect_to('settings/product_source.php');
+    }
+
+    if (!$isPost && $productDb && $catalogStatusError === '' && (isset($_GET['preview']) || (!$hasDraft && !empty($source['active'])))) {
+        try {
+            $previewRows = product_catalog($editor, 5, $productDb);
+            if (isset($_GET['preview'])) {
+                $inspectMessage = 'Preview loaded (' . count($previewRows) . ' sample products).';
+            }
+        } catch (PDOException $exception) {
+            $error = 'Unable to read the mapped tables or columns. Check grants, join keys and filters.';
+        } catch (InvalidArgumentException $exception) {
+            $error = $exception->getMessage();
+        }
+    }
+} catch (Throwable $exception) {
+    if ($db->inTransaction()) {
+        $db->rollBack();
+    }
+    if ($exception instanceof InvalidArgumentException && $exception->getMessage() === $catalogStatusError) {
+        http_response_code(422);
+    } else {
         $error = settings_error($exception);
     }
-} else {
-    unset($_SESSION['product_source_draft']);
-    if (!empty($source['active'])) {
-        try {
-            $productDb = connect_product_database($source);
-            $grantMode = product_account_grant_mode($productDb, $source['db_name'])['mode'];
-            $availableTables = product_catalog_sources($productDb, $source['db_name']);
-            $approvedTables = $savedRelConfig['approved_tables'] ?? [$form['source_name']];
-            $approvedTables = array_values(array_intersect($approvedTables, $availableTables));
-            if ($approvedTables) {
-                $columnsMap = product_catalog_columns_map($productDb, $source['db_name'], $approvedTables);
-                $suggestedFks = product_catalog_foreign_keys($productDb, $source['db_name'], $approvedTables);
-            }
-            $previewRows = product_catalog($source, 5, $productDb);
-        } catch (InvalidArgumentException $exception) {
-            $catalogStatusError = $exception->getMessage();
-        } catch (PDOException $exception) {
-            $catalogStatusError = product_database_connection_error($exception)->getMessage();
-        } catch (Throwable $exception) {
-            $catalogStatusError = 'The product database is currently unavailable. Check the saved connection details.';
-        }
-    }
+}
+
+$availableTables = $metadata['tables'] ?? [];
+$columnsMap = $metadata['columns'] ?? [];
+$suggestedFks = $metadata['foreign_keys'] ?? [];
+$grantMode = $metadata['grant_mode'] ?? '';
+$tableOptions = array_values(array_unique(array_merge($availableTables, array_filter([$form['source_name']]), $selectedRelated)));
+$sourceStatus = 'Not Configured';
+$statusStyle = 'neutral';
+if ($catalogStatusError !== '') {
+    $sourceStatus = 'Connection Failed';
+    $statusStyle = 'danger';
+} elseif ($hasDraft && !empty($savedDraft['source_name'])) {
+    $sourceStatus = 'Draft';
+    $statusStyle = 'warning';
+} elseif ($hasDraft) {
+    $sourceStatus = 'Connected';
+    $statusStyle = 'success';
+} elseif (!empty($source['active'])) {
+    $sourceStatus = 'Configured';
+    $statusStyle = 'success';
 }
 
 $activeTablesForMapping = array_values(array_unique(array_filter(array_merge([$form['source_name']], $selectedRelated))));
@@ -361,15 +420,16 @@ if ($grantMode === 'database'): ?>
 
 <form method="post" class="d-flex flex-column gap-4" id="productSourceForm">
     <?php csrf_field(); ?>
+    <input type="hidden" name="revision" value="<?= e($revision) ?>">
 
     <!-- Step 1: Connect Database -->
     <div class="co-card">
-        <div class="co-card-header">
+        <div class="co-card-header flex-wrap gap-2">
             <div>
                 <h2 class="h6 fw-bold mb-0">1. Connect Database (Read-Only)</h2>
                 <small class="text-muted">Use a dedicated MySQL account with only SELECT permission.</small>
             </div>
-            <span class="co-badge <?= !empty($source['active']) ? 'co-badge-success' : 'co-badge-neutral' ?>"><?= $catalogStatusError !== '' ? 'Unavailable' : (!empty($source['active']) ? 'Enabled' : 'Disconnected') ?></span>
+            <span id="productSourceStatus" class="co-badge co-badge-<?= e($statusStyle) ?>"><?= e($sourceStatus) ?></span>
         </div>
         <div class="co-card-body row g-3">
             <?php
@@ -378,15 +438,15 @@ if ($grantMode === 'database'): ?>
             settings_input('db_name', 'Database Name *', $form['db_name'], 'text', 'maxlength="64" required placeholder="ecommerce_catalog"');
             settings_input('db_username', 'Read-Only Username *', $form['db_username'], 'text', 'maxlength="128" required placeholder="catalog_ro"');
             settings_input('db_password', 'Database Password', '', 'password', 'maxlength="1024" autocomplete="new-password" placeholder="Enter read-only password"',
-                isset($_SESSION['product_source_draft']) ? 'Password available for this setup session. Leave blank to continue.' :
-                    ($source ? '•••••••• Saved. Re-enter if changing connection details.' : 'Enter the password for the read-only account.'));
-            settings_input('image_base_url', 'Product Image Base URL (Optional)', $form['image_base_url'], 'url', 'maxlength="512" placeholder="https://cdn.example.com/products/"', 'Prepended to relative product or variant image paths.');
-            settings_input('website_url', 'Business Website URL (Optional)', $form['website_url'], 'url', 'maxlength="512" placeholder="https://example.com"');
+                $passwordSaved ? 'Password saved. Leave blank to reuse it for this connection.' : 'Enter the password for the read-only account.');
             ?>
             <div class="col-12">
-                <button type="submit" name="action" value="inspect" class="btn btn-outline-secondary btn-sm" formnovalidate>
-                    <i class="bi bi-database-check me-1"></i>Load Tables &amp; Metadata
+                <button type="submit" name="action" value="connect" class="btn btn-outline-secondary" formnovalidate>
+                    <i class="bi bi-database-check me-1"></i><?= $passwordSaved ? 'Test Connection' : 'Connect and Load Tables' ?>
                 </button>
+                <?php if ($hasDraft && !empty($source['active'])): ?>
+                    <p class="form-text mb-0">The Product Library is using the last verified source.</p>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -400,12 +460,12 @@ if ($grantMode === 'database'): ?>
             </div>
         </div>
         <div class="co-card-body row g-3">
-            <?php if ($availableTables): ?>
+            <?php if ($tableOptions): ?>
                 <div class="col-12 col-sm-6">
                     <label class="form-label small fw-semibold" for="source_name">Primary Product Table or View *</label>
                     <select class="form-select" id="source_name" name="source_name" required>
                         <option value="">-- Select primary table/view --</option>
-                        <?php foreach ($availableTables as $tbl): ?>
+                        <?php foreach ($tableOptions as $tbl): ?>
                             <option value="<?= e($tbl) ?>"<?= selected_option($form['source_name'], $tbl) ?>><?= e($tbl) ?></option>
                         <?php endforeach; ?>
                     </select>
@@ -415,9 +475,7 @@ if ($grantMode === 'database'): ?>
                     <?php $primaryCols = $columnsMap[$form['source_name']] ?? []; ?>
                     <?php if ($primaryCols): ?>
                         <select class="form-select" id="primary_key" name="primary_key" required>
-                            <?php foreach ($primaryCols as $col): ?>
-                                <option value="<?= e($col) ?>"<?= selected_option($form['primary_key'], $col) ?>><?= e($col) ?></option>
-                            <?php endforeach; ?>
+                            <?php product_editor_options($primaryCols, $form['primary_key']); ?>
                         </select>
                     <?php else: ?>
                         <input class="form-control" id="primary_key" name="primary_key" type="text" maxlength="64" value="<?= e($form['primary_key']) ?>" required>
@@ -426,9 +484,9 @@ if ($grantMode === 'database'): ?>
                 <div class="col-12">
                     <div class="form-label small fw-semibold mb-1">Related Tables (Optional — for multi-table catalogs)</div>
                     <div class="row g-2">
-                        <?php foreach ($availableTables as $tbl): ?>
+                        <?php foreach ($tableOptions as $tbl): ?>
                             <div class="col-12 col-sm-6 col-lg-4">
-                                <label class="form-check border rounded-2 px-3 py-2 d-flex align-items-center gap-2 small mb-0">
+                                <label class="form-check border rounded-2 px-3 py-2 d-flex align-items-center gap-2 small mb-0" style="min-height: 44px">
                                     <input class="form-check-input mt-0" type="checkbox" name="related_tables[]" value="<?= e($tbl) ?>"<?= in_array($tbl, $selectedRelated, true) ? ' checked' : '' ?>>
                                     <span class="text-break"><?= e($tbl) ?></span>
                                 </label>
@@ -437,25 +495,24 @@ if ($grantMode === 'database'): ?>
                     </div>
                 </div>
                 <div class="col-12">
-                    <button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="inspect" formnovalidate>
-                        <i class="bi bi-arrow-repeat me-1"></i>Load Columns &amp; Suggest Relationships
+                    <button class="btn btn-outline-secondary" type="submit" name="action" value="tables" formnovalidate>
+                        <i class="bi bi-arrow-repeat me-1"></i>Save Tables and Load Columns
                     </button>
                 </div>
             <?php else: ?>
-                <?php settings_input('source_name', 'Primary Product Table or View *', $form['source_name'], 'text', 'maxlength="64" required placeholder="v_public_products"', 'Click "Load Tables & Metadata" above to discover tables, or enter the exact table/view name.'); ?>
-                <?php settings_input('primary_key', 'Primary Key Column *', $form['primary_key'], 'text', 'maxlength="64" required placeholder="id"'); ?>
+                <p class="text-muted small mb-0">Connect to the product database to select tables.</p>
             <?php endif; ?>
         </div>
     </div>
 
     <!-- Step 3: Configure Relationships -->
     <div class="co-card">
-        <div class="co-card-header">
+        <div class="co-card-header flex-wrap gap-2">
             <div>
                 <h2 class="h6 fw-bold mb-0">3. Configure Relationships (Multi-Table)</h2>
                 <small class="text-muted">Connect related tables directly to the primary table or nested through another related table. Leave empty for single-table catalogs.</small>
             </div>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="addRelationBtn"><i class="bi bi-plus-lg me-1"></i>Add Relationship</button>
+            <button type="button" class="btn btn-outline-secondary" id="addRelationBtn"><i class="bi bi-plus-lg me-1"></i>Add Relationship</button>
         </div>
         <div class="co-card-body d-flex flex-column gap-3">
             <?php if ($suggestedFks): ?>
@@ -473,17 +530,13 @@ if ($grantMode === 'database'): ?>
                             <div class="col-12 col-sm-6 col-lg-2">
                                 <label class="form-label small fw-semibold">Source Table</label>
                                 <select class="form-select form-select-sm rel-source-table" name="rel_source_table[]">
-                                    <?php foreach ($activeTablesForMapping as $tbl): ?>
-                                        <option value="<?= e($tbl) ?>"<?= selected_option($rel['source_table'] ?? '', $tbl) ?>><?= e($tbl) ?></option>
-                                    <?php endforeach; ?>
+                                    <?php product_editor_options($activeTablesForMapping, $rel['source_table'] ?? ''); ?>
                                 </select>
                             </div>
                             <div class="col-12 col-sm-6 col-lg-2">
                                 <label class="form-label small fw-semibold">Source Key</label>
-                                <select class="form-select form-select-sm rel-source-col" name="rel_source_column[]" data-selected="<?= e($rel['source_column'] ?? '') ?>">
-                                    <?php foreach ($columnsMap[$rel['source_table'] ?? ''] ?? [] as $col): ?>
-                                        <option value="<?= e($col) ?>"<?= selected_option($rel['source_column'] ?? '', $col) ?>><?= e($col) ?></option>
-                                    <?php endforeach; ?>
+                                <select class="form-select form-select-sm rel-source-col" name="rel_source_column[]">
+                                    <?php product_editor_options($columnsMap[$rel['source_table'] ?? ''] ?? [], $rel['source_column'] ?? ''); ?>
                                 </select>
                             </div>
                             <div class="col-12 col-sm-6 col-lg-2">
@@ -497,17 +550,13 @@ if ($grantMode === 'database'): ?>
                             <div class="col-12 col-sm-6 col-lg-2">
                                 <label class="form-label small fw-semibold">Target Table</label>
                                 <select class="form-select form-select-sm rel-target-table" name="rel_target_table[]">
-                                    <?php foreach ($activeTablesForMapping as $tbl): ?>
-                                        <option value="<?= e($tbl) ?>"<?= selected_option($rel['target_table'] ?? '', $tbl) ?>><?= e($tbl) ?></option>
-                                    <?php endforeach; ?>
+                                    <?php product_editor_options($activeTablesForMapping, $rel['target_table'] ?? ''); ?>
                                 </select>
                             </div>
                             <div class="col-12 col-sm-6 col-lg-2">
                                 <label class="form-label small fw-semibold">Target Key</label>
-                                <select class="form-select form-select-sm rel-target-col" name="rel_target_column[]" data-selected="<?= e($rel['target_column'] ?? '') ?>">
-                                    <?php foreach ($columnsMap[$rel['target_table'] ?? ''] ?? [] as $col): ?>
-                                        <option value="<?= e($col) ?>"<?= selected_option($rel['target_column'] ?? '', $col) ?>><?= e($col) ?></option>
-                                    <?php endforeach; ?>
+                                <select class="form-select form-select-sm rel-target-col" name="rel_target_column[]">
+                                    <?php product_editor_options($columnsMap[$rel['target_table'] ?? ''] ?? [], $rel['target_column'] ?? ''); ?>
                                 </select>
                             </div>
                             <div class="col-12 col-sm-6 col-lg-2 d-flex gap-2 align-items-end">
@@ -519,13 +568,18 @@ if ($grantMode === 'database'): ?>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <button type="button" class="btn btn-outline-danger btn-sm remove-row-btn" title="Remove relationship"><i class="bi bi-trash"></i></button>
+                                <button type="button" class="btn btn-outline-danger remove-row-btn" title="Remove relationship"><i class="bi bi-trash"></i></button>
                             </div>
                         </div>
                     </div>
                 <?php endforeach; ?>
             </div>
         </div>
+        <?php if ($tableOptions): ?>
+            <div class="co-card-body border-top">
+                <button type="submit" name="action" value="draft" class="btn btn-outline-secondary" formnovalidate>Save Relationships</button>
+            </div>
+        <?php endif; ?>
     </div>
 
     <!-- Step 4: Map Fields & Filters -->
@@ -552,11 +606,17 @@ if ($grantMode === 'database'): ?>
                         echo '<label class="form-label small fw-semibold" for="field_' . e($key) . '">' . e($label) . ($required ? ' *' : '') . '</label>';
                         echo '<select class="form-select" id="field_' . e($key) . '" name="field_' . e($key) . '"' . ($required ? ' required' : '') . '>';
                         echo '<option value="">' . ($required ? '-- Select column --' : '-- Not mapped --') . '</option>';
+                        if ($currentVal !== '') {
+                            [$mappedTable, $mappedColumn] = product_parse_mapped_field($currentVal, $form['source_name']);
+                            if (!in_array($mappedColumn, $columnsMap[$mappedTable] ?? [], true)) {
+                                echo '<option value="' . e($currentVal) . '" selected>' . e($currentVal) . ' (unavailable)</option>';
+                            }
+                        }
                         foreach ($columnsMap as $tbl => $cols) {
                             echo '<optgroup label="' . e($tbl) . '">';
                             foreach ($cols as $col) {
                                 $optVal = count($columnsMap) > 1 ? ($tbl . '.' . $col) : $col;
-                                $isSelected = ($currentVal === $optVal || $currentVal === $tbl . '.' . $col || (count($columnsMap) === 1 && $currentVal === $col));
+                                $isSelected = $currentVal === $tbl . '.' . $col || ($tbl === $form['source_name'] && $currentVal === $col);
                                 echo '<option value="' . e($optVal) . '"' . ($isSelected ? ' selected' : '') . '>' . e($optVal) . '</option>';
                             }
                             echo '</optgroup>';
@@ -579,7 +639,7 @@ if ($grantMode === 'database'): ?>
                         <h3 class="h6 fw-semibold mb-0">Configurable Catalog Filters (Optional)</h3>
                         <small class="text-muted">Filter active products, published items or available variants using safe column comparisons.</small>
                     </div>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="addFilterBtn"><i class="bi bi-plus-lg me-1"></i>Add Filter</button>
+                    <button type="button" class="btn btn-outline-secondary" id="addFilterBtn"><i class="bi bi-plus-lg me-1"></i>Add Filter</button>
                 </div>
                 <div id="filtersContainer" class="d-flex flex-column gap-2">
                     <?php foreach ($filters as $flt): ?>
@@ -588,17 +648,13 @@ if ($grantMode === 'database'): ?>
                                 <div class="col-12 col-sm-3">
                                     <label class="form-label small fw-semibold">Table</label>
                                     <select class="form-select form-select-sm flt-table" name="flt_table[]">
-                                        <?php foreach ($activeTablesForMapping as $tbl): ?>
-                                            <option value="<?= e($tbl) ?>"<?= selected_option($flt['table'] ?? '', $tbl) ?>><?= e($tbl) ?></option>
-                                        <?php endforeach; ?>
+                                        <?php product_editor_options($activeTablesForMapping, $flt['table'] ?? ''); ?>
                                     </select>
                                 </div>
                                 <div class="col-12 col-sm-3">
                                     <label class="form-label small fw-semibold">Column</label>
-                                    <select class="form-select form-select-sm flt-col" name="flt_column[]" data-selected="<?= e($flt['column'] ?? '') ?>">
-                                        <?php foreach ($columnsMap[$flt['table'] ?? ''] ?? [] as $col): ?>
-                                            <option value="<?= e($col) ?>"<?= selected_option($flt['column'] ?? '', $col) ?>><?= e($col) ?></option>
-                                        <?php endforeach; ?>
+                                    <select class="form-select form-select-sm flt-col" name="flt_column[]">
+                                        <?php product_editor_options($columnsMap[$flt['table'] ?? ''] ?? [], $flt['column'] ?? ''); ?>
                                     </select>
                                 </div>
                                 <div class="col-12 col-sm-3">
@@ -610,11 +666,11 @@ if ($grantMode === 'database'): ?>
                                     </select>
                                 </div>
                                 <div class="col-12 col-sm-3 d-flex gap-2 align-items-end">
-                                    <div class="flex-grow-1">
+                                    <div class="flex-grow-1 flt-val-wrap">
                                         <label class="form-label small fw-semibold">Value</label>
                                         <input type="text" class="form-control form-control-sm flt-val" name="flt_value[]" maxlength="120" value="<?= e($flt['value'] ?? '') ?>" placeholder="1">
                                     </div>
-                                    <button type="button" class="btn btn-outline-danger btn-sm remove-row-btn" title="Remove filter"><i class="bi bi-trash"></i></button>
+                                    <button type="button" class="btn btn-outline-danger remove-row-btn" title="Remove filter"><i class="bi bi-trash"></i></button>
                                 </div>
                             </div>
                         </div>
@@ -622,27 +678,32 @@ if ($grantMode === 'database'): ?>
                 </div>
             </div>
 
-            <!-- Step 6: Verify and Save -->
-            <div class="border-top pt-3 d-flex flex-wrap gap-2">
-                <button type="submit" name="action" value="preview" class="btn btn-outline-primary"><i class="bi bi-eye me-1"></i>Preview Products</button>
-                <button type="submit" name="action" value="save" class="btn btn-primary co-btn-primary"><i class="bi bi-check2 me-1"></i>Verify and Save</button>
-                <a class="btn btn-outline-secondary" href="<?= e(app_url('settings/product_source.php')) ?>">Cancel</a>
-                <?php if (!empty($source['active'])): ?>
-                    <button class="btn btn-outline-secondary" name="action" value="disconnect" type="submit" formnovalidate>Disconnect</button>
-                <?php endif; ?>
+            <div class="row g-3">
+                <?php
+                settings_input('image_base_url', 'Product Image Base URL (Optional)', $form['image_base_url'], 'url', 'maxlength="512"');
+                settings_input('website_url', 'Business Website URL (Optional)', $form['website_url'], 'url', 'maxlength="512"');
+                ?>
             </div>
+            <?php if ($tableOptions): ?>
+                <div><button type="submit" name="action" value="draft" class="btn btn-outline-secondary" formnovalidate>Save Draft</button></div>
+            <?php endif; ?>
         </div>
     </div>
 </form>
 
 <!-- Step 5: Preview Products -->
-<div class="co-card mt-4">
-    <div class="co-card-header">
+<div class="co-card mt-4" id="catalog-preview">
+    <div class="co-card-header flex-wrap gap-2">
         <div>
             <h2 class="h6 fw-bold mb-0">5. Preview Products</h2>
             <small class="text-muted">Sample read-only rows from your catalog mapping (up to 5 shown here).</small>
         </div>
-        <a href="<?= e(app_url('libraries/products.php')) ?>" class="btn btn-outline-secondary btn-sm">Open Product Library</a>
+        <div class="d-flex flex-wrap gap-2">
+            <?php if ($tableOptions): ?>
+                <button type="submit" form="productSourceForm" name="action" value="preview" class="btn btn-outline-primary"><i class="bi bi-eye me-1"></i>Preview Products</button>
+            <?php endif; ?>
+            <a href="<?= e(app_url('libraries/products.php')) ?>" class="btn btn-outline-secondary align-content-center">Open Product Library</a>
+        </div>
     </div>
     <div class="co-card-body">
         <?php if ($previewRows): ?>
@@ -686,6 +747,26 @@ if ($grantMode === 'database'): ?>
     </div>
 </div>
 
+<div class="co-card mt-4">
+    <div class="co-card-header">
+        <div>
+            <h2 class="h6 fw-bold mb-0">6. Verify and Activate</h2>
+            <small class="text-muted">Studio checks the mappings and reads sample products before activating the source.</small>
+        </div>
+    </div>
+    <div class="co-card-body d-flex flex-wrap gap-2">
+        <?php if ($tableOptions): ?>
+            <button type="submit" form="productSourceForm" name="action" value="save" class="btn btn-primary co-btn-primary"><i class="bi bi-check2 me-1"></i>Verify and Save</button>
+        <?php endif; ?>
+        <?php if ($hasDraft): ?>
+            <button type="submit" form="productSourceForm" name="action" value="discard" class="btn btn-outline-secondary" formnovalidate>Discard Draft</button>
+        <?php endif; ?>
+        <?php if (!empty($source['active'])): ?>
+            <button type="submit" form="productSourceForm" name="action" value="disconnect" class="btn btn-outline-secondary" formnovalidate>Disconnect</button>
+        <?php endif; ?>
+    </div>
+</div>
+
 <?php
 $columnsJson = json_encode($columnsMap, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
 $tablesJson = json_encode($activeTablesForMapping, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
@@ -725,10 +806,22 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function syncColumns(tableSelect, colSelect) {
         const tbl = $(tableSelect).val();
-        const prev = $(colSelect).attr('data-selected') || $(colSelect).val() || '';
+        const prev = $(colSelect).val() || '';
         $(colSelect).html(buildOptions(columnsMap[tbl] || [], prev, false));
-        $(colSelect).removeAttr('data-selected');
     }
+
+    function syncFilterValue(row) {
+        var op = $(row).find('.flt-op').val();
+        var needsValue = op !== 'IS NULL' && op !== 'IS NOT NULL';
+        $(row).find('.flt-val-wrap').prop('hidden', !needsValue);
+    }
+
+    $('#source_name').on('change', function () {
+        var pkSelect = $('#primary_key');
+        if (pkSelect.is('select')) {
+            syncColumns(this, pkSelect);
+        }
+    });
 
     $(document).on('change', '.rel-source-table', function () {
         syncColumns(this, $(this).closest('.relation-row').find('.rel-source-col'));
@@ -739,8 +832,14 @@ document.addEventListener('DOMContentLoaded', function () {
     $(document).on('change', '.flt-table', function () {
         syncColumns(this, $(this).closest('.filter-row').find('.flt-col'));
     });
+    $(document).on('change', '.flt-op', function () {
+        syncFilterValue($(this).closest('.filter-row'));
+    });
     $(document).on('click', '.remove-row-btn', function () {
         $(this).closest('.relation-row, .filter-row').remove();
+    });
+    $('.filter-row').each(function () {
+        syncFilterValue(this);
     });
 
     $('#addRelationBtn').on('click', function () {
@@ -757,7 +856,7 @@ document.addEventListener('DOMContentLoaded', function () {
             '<div class="col-12 col-sm-6 col-lg-2"><label class="form-label small fw-semibold">Relationship</label><select class="form-select form-select-sm" name="rel_type[]">' + buildOptions(relTypes, 'one_to_many', true) + '</select></div>' +
             '<div class="col-12 col-sm-6 col-lg-2"><label class="form-label small fw-semibold">Target Table</label><select class="form-select form-select-sm rel-target-table" name="rel_target_table[]">' + buildOptions(activeTables, defaultTgt, false) + '</select></div>' +
             '<div class="col-12 col-sm-6 col-lg-2"><label class="form-label small fw-semibold">Target Key</label><select class="form-select form-select-sm rel-target-col" name="rel_target_column[]">' + buildOptions(columnsMap[defaultTgt] || [], '', false) + '</select></div>' +
-            '<div class="col-12 col-sm-6 col-lg-2 d-flex gap-2 align-items-end"><div class="flex-grow-1"><label class="form-label small fw-semibold">Purpose</label><select class="form-select form-select-sm" name="rel_role[]">' + buildOptions(relRoles, 'general', true) + '</select></div><button type="button" class="btn btn-outline-danger btn-sm remove-row-btn" title="Remove relationship"><i class="bi bi-trash"></i></button></div>' +
+            '<div class="col-12 col-sm-6 col-lg-2 d-flex gap-2 align-items-end"><div class="flex-grow-1"><label class="form-label small fw-semibold">Purpose</label><select class="form-select form-select-sm" name="rel_role[]">' + buildOptions(relRoles, 'general', true) + '</select></div><button type="button" class="btn btn-outline-danger remove-row-btn" title="Remove relationship"><i class="bi bi-trash"></i></button></div>' +
             '</div></div>'
         );
         $('#relationsContainer').append(row);
@@ -774,7 +873,7 @@ document.addEventListener('DOMContentLoaded', function () {
             '<div class="col-12 col-sm-3"><label class="form-label small fw-semibold">Table</label><select class="form-select form-select-sm flt-table" name="flt_table[]">' + buildOptions(activeTables, defaultTbl, false) + '</select></div>' +
             '<div class="col-12 col-sm-3"><label class="form-label small fw-semibold">Column</label><select class="form-select form-select-sm flt-col" name="flt_column[]">' + buildOptions(columnsMap[defaultTbl] || [], '', false) + '</select></div>' +
             '<div class="col-12 col-sm-3"><label class="form-label small fw-semibold">Operator</label><select class="form-select form-select-sm flt-op" name="flt_operator[]">' + buildOptions(filterOps, '=', true) + '</select></div>' +
-            '<div class="col-12 col-sm-3 d-flex gap-2 align-items-end"><div class="flex-grow-1"><label class="form-label small fw-semibold">Value</label><input type="text" class="form-control form-control-sm flt-val" name="flt_value[]" maxlength="120" placeholder="1"></div><button type="button" class="btn btn-outline-danger btn-sm remove-row-btn" title="Remove filter"><i class="bi bi-trash"></i></button></div>' +
+            '<div class="col-12 col-sm-3 d-flex gap-2 align-items-end"><div class="flex-grow-1 flt-val-wrap"><label class="form-label small fw-semibold">Value</label><input type="text" class="form-control form-control-sm flt-val" name="flt_value[]" maxlength="120" placeholder="1"></div><button type="button" class="btn btn-outline-danger remove-row-btn" title="Remove filter"><i class="bi bi-trash"></i></button></div>' +
             '</div></div>'
         );
         $('#filtersContainer').append(row);

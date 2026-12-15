@@ -28,6 +28,8 @@ if ($id) {
 }
 if ($isPost) {
     $import = !$id && post_value('action') === 'import';
+    $saved = $skipped = $failed = 0;
+    $models = [];
     if ($import) {
         $submitted = json_decode(post_value('models'), true, 4);
         if (is_array($submitted) && array_values($submitted) === $submitted) {
@@ -47,7 +49,6 @@ if ($isPost) {
             'active' => checked_setting('active'),
         ];
 
-        $models = [];
         $db->beginTransaction();
         if (!$import) {
             $models[] = [
@@ -57,7 +58,7 @@ if ($isPost) {
         } else {
             $provider = chat_provider($db, $providerId, false, true);
             $catalog = $_SESSION['model_catalogs'][$providerId] ?? [];
-            if (($catalog['expires'] ?? 0) <= time() || $catalog['key'] !== chat_model_cache_key($provider)) {
+            if (($catalog['expires'] ?? 0) <= time() || ($catalog['key'] ?? '') !== chat_model_cache_key($provider)) {
                 throw new InvalidArgumentException('The model list has expired or the provider settings changed. Fetch the models and try again.');
             }
             if (!$selected) {
@@ -72,7 +73,6 @@ if ($isPost) {
             }
         }
 
-        $saved = 0;
         if ($id) {
             $lock = $db->prepare('SELECT * FROM ai_models WHERE id = ? FOR UPDATE');
             $lock->execute([$id]);
@@ -91,30 +91,51 @@ if ($isPost) {
         } else {
             $save = $db->prepare('INSERT INTO ai_models (provider_id, name, model_code, input_inr_per_million, output_inr_per_million,
                 temperature, max_output_tokens, token_limit_param, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            if ($import) {
+                $findDuplicate = $db->prepare('SELECT 1 FROM ai_models WHERE provider_id = ? AND model_code = ? LOCK IN SHARE MODE');
+            }
             foreach ($models as $model) {
                 $values = ['provider_id' => $providerId] + $model + $settings;
+                $modelId = null;
+                if ($import) {
+                    $db->prepare('SAVEPOINT import_model')->execute();
+                }
                 try {
                     $save->execute(array_values($values));
+                    $modelId = (int) $db->lastInsertId();
+                    audit_change($db, (int) $admin['id'], 'created', 'ai_model', $modelId, array_keys($values));
+                    $saved++;
                 } catch (PDOException $exception) {
-                    if ($import && (int) ($exception->errorInfo[1] ?? 0) === 1062) {
-                        continue;
+                    if (!$import || !$db->inTransaction() || ($exception->errorInfo[0] ?? '') === '40001') {
+                        throw $exception;
                     }
-                    throw $exception;
+                    $db->prepare('ROLLBACK TO SAVEPOINT import_model')->execute();
+                    if ($modelId === null && (int) ($exception->errorInfo[1] ?? 0) === 1062) {
+                        $findDuplicate->execute([$providerId, $model['model_code']]);
+                        $duplicate = (bool) $findDuplicate->fetchColumn();
+                        $findDuplicate->closeCursor();
+                        if ($duplicate) {
+                            $skipped++;
+                            $db->prepare('RELEASE SAVEPOINT import_model')->execute();
+                            continue;
+                        }
+                    }
+                    $failed++;
+                    error_log(sprintf('CreativeOps model import %s failed (PDOException SQLSTATE=%s code=%d).',
+                        $modelId === null ? 'insert' : 'audit', $exception->errorInfo[0] ?? $exception->getCode(),
+                        (int) ($exception->errorInfo[1] ?? 0)));
                 }
-                audit_change($db, (int) $admin['id'], 'created', 'ai_model', (int) $db->lastInsertId(), array_keys($values));
-                $saved++;
+                if ($import) {
+                    $db->prepare('RELEASE SAVEPOINT import_model')->execute();
+                }
             }
         }
         $db->commit();
-        $message = 'Model saved.';
         if ($import) {
-            $skipped = count($models) - $saved;
-            $message = $saved . ($saved === 1 ? ' model imported.' : ' models imported.');
-            if ($skipped) {
-                $message .= ' ' . $skipped . ' already configured.';
-            }
+            $_SESSION['model_import_result'] = compact('saved', 'skipped', 'failed');
+        } else {
+            flash_success('Model saved.');
         }
-        flash_success($message);
         redirect_to('settings/ai_models.php');
     } catch (Throwable $exception) {
         if ($db->inTransaction()) {
@@ -125,6 +146,9 @@ if ($isPost) {
             $error = 'This Provider Model ID is already configured for the selected provider.';
         } else {
             $error = settings_error($exception);
+        }
+        if ($import && $models && count($models) === count($selected)) {
+            $error .= sprintf(' 0 imported, %d skipped (already configured), %d failed.', $skipped, count($models) - $skipped);
         }
         foreach (array_keys($config) as $field) {
             $config[$field] = post_value($field);
