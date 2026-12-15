@@ -7,6 +7,17 @@ if (signed_in_admin() !== null) {
     redirect_to('dashboard.php');
 }
 
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    try {
+        $dbCheck = main_database();
+        if ((int) $dbCheck->query('SELECT COUNT(*) FROM admin_users')->fetchColumn() === 0) {
+            redirect_to('setup.php');
+        }
+    } catch (Throwable $e) {
+        redirect_to('setup.php');
+    }
+}
+
 $loginError = '';
 $email = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -113,6 +124,8 @@ include __DIR__ . '/includes/header.php';
 
             <?php if ($loginError !== ''): ?>
                 <div id="loginErrorAlert" class="alert alert-danger small" role="alert"><?= e($loginError) ?></div>
+            <?php elseif (isset($_GET['setup'])): ?>
+                <div class="alert alert-success small" role="status">Administrator account created. Sign in to continue.</div>
             <?php elseif (isset($_GET['expired'])): ?>
                 <div class="alert alert-info small" role="status">Your session expired. Please sign in again.</div>
             <?php endif; ?>

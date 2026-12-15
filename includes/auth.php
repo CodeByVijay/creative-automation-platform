@@ -23,6 +23,13 @@ if (PHP_SAPI !== 'cli') {
     ini_set('session.use_only_cookies', '1');
     ini_set('session.gc_maxlifetime', (string) STUDIO_SESSION_LIMIT);
     ini_set('session.use_trans_sid', '0');
+    $sessionDir = STORAGE_PATH . '/sessions';
+    if (!is_dir($sessionDir) && is_writable(STORAGE_PATH)) {
+        @mkdir($sessionDir, 0750, true);
+    }
+    if (is_dir($sessionDir) && is_writable($sessionDir)) {
+        session_save_path($sessionDir);
+    }
     session_name('creativeops_session');
     session_set_cookie_params([
         'lifetime' => 0,

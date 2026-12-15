@@ -17,7 +17,7 @@ Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
 - Minimum `44px` touch targets, zero horizontal overflow, sticky bottom mobile nav (`< 992px`), collapsible desktop sidebar.
 
 ## 4. Security & Storage
-- Private storage (`creativeops-storage/`) must live outside the public webroot.
+- Keep all required application configuration (`config/private.php`) and private storage (`storage/`) within the project directory, strictly blocked from direct HTTP access via `.htaccess` and ignored in `.gitignore`.
 - Never hardcode credentials, API keys, or `localhost`/production URLs. Use `BASE_PATH` / `app_url()`.
 - Never deploy, commit, push, or run paid API calls without explicit user approval.
 
@@ -30,9 +30,14 @@ Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
 - Keep API providers, URLs, authentication, model and voice settings, prices, budgets, prompts, branding, product sources, media preferences and video/render defaults editable by administrators. Use seeded rows for initial defaults and compatible provider templates.
 - Keep provider identity, service, API URL and credential entry on the primary form. Place relevant protocol fields under Advanced Settings. Keep model, voice and prompt editing in their own pages.
 - Guard protected reads and POST handlers with `require_admin()`. Require CSRF on every state-changing browser request. Record configuration changes in the same transaction as the write, with field names only.
-- Keep bootstrap database configuration and encryption keys outside the document root. Rotate encrypted values through approved tools or the admin UI. Never render existing credentials or put them in diagnostics.
+- Keep bootstrap database configuration and encryption keys in `config/private.php` protected from direct HTTP access (fail closed if `.htaccess` protection files are missing). Rotate encrypted values through approved tools or the admin UI. Never render existing credentials or put them in diagnostics.
 - Validate external URLs on save. Before implementing outbound integrations, validate the resolved addresses at connection time, pin a vetted public address while verifying the original TLS hostname, and disable redirects and proxies. Use simple provider-specific adapters.
 - Check the actual web PHP version and the hosting database authentication plugin. Reuse the isolated headless Chromium environment. Verify Apache denies sensitive paths over HTTP on the hosting configuration in use.
 - Use the existing provider presets and show credential and service fields only when relevant. Keep provider enablement distinct from a live connection test.
 - Keep catalog discovery and reads scoped to approved product objects with direct SELECT grants. Keep inspection credentials encrypted, short-lived, and bound to their connection.
 - Keep model discovery read-only. Require an explicit, single-use approval for AI generation, and use disposable fixtures for verification without sending credentials or briefs to live providers.
+
+## 7. Simple Deployment
+- Support standard cPanel shared hosting (PHP 8.3+, MySQL 8.x, Apache) without custom Apache instances, custom ports, Node.js, Composer, or mandatory SSH/environment variables.
+- Use `config/private.php` (with `config/private.sample.php` as template) and project-local `storage/`. Automatically generate and persist `encryption_key` during initial setup if missing (never regenerate an existing key), while preserving optional legacy fallback for existing installations.
+- Keep `setup.php` restricted to when no administrator exists and require a private one-time `install_token`; permanently disable web setup once an administrator is created.

@@ -5,7 +5,7 @@ Options -Indexes
     RewriteEngine On
 
     # Block direct access to sensitive directories
-    RewriteRule ^(config|docs|database|integrations|includes|creativeops-storage)(/|$) - [F,L]
+    RewriteRule ^(config|docs|database|integrations|includes|storage|logs|creativeops-storage)(/|$) - [F,L]
 
     # Allow user-facing rendering/queue.php, block internal CLI/cron scripts in rendering/
     RewriteCond %{REQUEST_URI} !/rendering/queue\.php$ [NC]
@@ -15,8 +15,8 @@ Options -Indexes
     RewriteRule "(^|/)\.(?!well-known)" - [F,L]
 </IfModule>
 
-# Protect sensitive file extensions
-<FilesMatch "\.(sql|md|log|ini|env|sh|bak)$">
+# Protect sensitive file extensions and private configuration files
+<FilesMatch "(\.(sql|md|log|ini|env|sh|bak|yml|yaml|lock|conf|pem|key|crt)$|^(private|private\.sample)\.php$|^\.(?!well-known))">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

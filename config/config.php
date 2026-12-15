@@ -12,6 +12,8 @@ define('CREATIVEOPS_CONFIG_LOADED', true);
 define('APP_NAME', 'CreativeOps Studio');
 define('APP_TAGLINE', 'AI-Powered Creative Automation Platform');
 define('APP_VERSION', '0.2.1');
+define('STORAGE_PATH', dirname(__DIR__) . '/storage');
+define('LOGS_PATH', STORAGE_PATH . '/logs');
 
 // Dynamic Base Path Detection (works in subdirectories like /creativeops-studio and root subdomains)
 $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? realpath($_SERVER['DOCUMENT_ROOT']) : '';

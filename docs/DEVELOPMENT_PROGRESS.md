@@ -1,6 +1,14 @@
 # Development Progress
 
-**Current phase** Phase 3.1 AI Script and Storyboard Generation, completed 15 December 2026.
+**Current phase** Phase 3.1 AI Script and Storyboard Generation (plus Simplified Project-Local Configuration & Deployment), updated 15 December 2026.
+
+## Simplified Project-Local Configuration & Deployment
+
+- Consolidated required configuration and storage into the project directory (`config/private.php` via `config/private.sample.php`, and `storage/` with `storage/logs/` and `storage/sessions/`). Added `config/private.php` and `storage/*` (keeping `!storage/.htaccess`) to `.gitignore`.
+- Added `load_raw_private_config()` and `ensure_private_encryption_key()` in `config/database.php` so `setup.php` automatically generates and persists `encryption_key` when missing on fresh installs without ever regenerating an existing key. Preserved optional fallback to `CREATIVEOPS_CONFIG_FILE` / external `creativeops-storage/secrets/config.php` when `config/private.php` is absent.
+- Hardened root `.htaccess` and added directory-level `.htaccess` files in `config/`, `storage/`, `database/`, `includes/`, `docs/`, and `integrations/`. Added server-side fail-closed `.htaccess` presence checks in `config/database.php` and browser-side HTTP probe checks in `setup.php`.
+- Updated `README.md`, `AGENTS.md`, and `docs/DATABASE.md` for simplified deployment and single-directory server migration.
+- Verified with PHP lint (`php -l`) across all PHP files and an end-to-end disposable Apache 2.4.66 (`mod_php8.5`, `AllowOverride All`) + MySQL 8.4.13 test covering: fresh install key auto-generation, key preservation on repeat loads, `install_token` admin setup, permanent `setup.php` disablement, admin login/dashboard, HTTP `403` on all sensitive paths (`/config/private.php`, `/config/private.sample.php`, `/config/database.php`, `/storage/.htaccess`, `/database/schema.sql`, `/database/create_admin.php`, `/includes/auth.php`, `/docs/DATABASE.md`, `/.htaccess`, `/.gitignore`, `/.git/HEAD`), `503` fail-closed behavior when `.htaccess` is missing, and existing credential decryption across directory migration and `CREATIVEOPS_CONFIG_FILE` fallback.
 
 ## Phase 3.1 local readiness follow-up
 

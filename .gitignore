@@ -1,12 +1,14 @@
 # Environment & Secrets
 .env
 .env.*
+config/private.php
 config/secrets.php
 config/local.php
 
-# Private Storage (if ever placed nearby)
+# Private Storage & Logs
+storage/*
+!storage/.htaccess
 creativeops-storage/
-storage/
 logs/
 *.log
 

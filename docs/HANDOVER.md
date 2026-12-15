@@ -1,5 +1,12 @@
 # Agent Handover
 
+## Simplified Project-Local Configuration & Deployment
+
+- Application configuration and storage now live inside the project directory (`config/private.php` from `config/private.sample.php`, and `storage/` including `storage/logs/` and `storage/sessions/`). Both `config/private.php` and `storage/*` (except `storage/.htaccess`) are ignored in `.gitignore`.
+- During initial setup (`setup.php`), if `encryption_key` in `config/private.php` is empty and no administrator exists yet, `ensure_private_encryption_key()` automatically generates and persists a 32-byte base64 key with `0600` permissions. Existing keys are never regenerated.
+- Optional legacy fallback to `CREATIVEOPS_CONFIG_FILE` or external `creativeops-storage/secrets/config.php` remains only when `config/private.php` is absent, so existing installations can migrate by copying their config into `config/private.php` with the same `encryption_key` to preserve all encrypted credentials.
+- Direct HTTP access to `config/`, `storage/`, `database/`, `includes/`, `docs/`, `integrations/`, logs, and dotfiles is blocked via root `.htaccess` and per-directory `.htaccess` files. Non-CLI requests fail closed (`503`) if required `.htaccess` files are missing, and `setup.php` probes sensitive paths in the browser to block setup if `.htaccess` is not enforced by the host.
+
 ## Local readiness and Phase 3.1 follow-up
 
 - The loopback portal is `https://127.0.0.1:8463/`. Dedicated Apache PHP 8.5.4 serves Studio and connects to MySQL 8.4.13 on the private socket at `/var/tmp/creativeops-studio-db-1000/mysql.sock`. The shared Apache PHP 7.3 configuration was left alone. Start the dedicated services with `~/creativeops-storage/start-local.sh` after reboot. Application secrets, HTTPS material and sessions are in the owner-only storage directory.

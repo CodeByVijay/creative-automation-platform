@@ -4,7 +4,7 @@
 
 1. Have the database administrator create an empty MySQL database using `utf8mb4`. Import [database/schema.sql](../database/schema.sql) into that empty database using a schema-installation account. For example, run `mysql -u INSTALLER -p STUDIO_DATABASE < database/schema.sql` and enter the password at the prompt.
 2. Grant the web account `SELECT`, `INSERT` and `UPDATE` on Studio tables, with `DELETE` on `login_attempts` for expiry cleanup. Keep schema and administrative grants on the separate installer account. Use the installed PHP driver's supported authentication plugin.
-3. Put the private PHP file outside the application and all web document roots. Use a directory and file ownership policy that limits reads to the web PHP account and authorized operators. Use `0700` and `0600` where the web process and operator share the hosting account. Point both the Apache or PHP-FPM environment and the provisioning shell at the file with `CREATIVEOPS_CONFIG_FILE`.
+3. Copy `config/private.sample.php` to `config/private.php` inside the project directory with permissions `0600` (protected from direct HTTP access via `.htaccess`). Leave `'encryption_key'` empty for automatic generation during initial setup (`setup.php`), or paste an existing key when migrating.
 
 The private file returns this shape.
 
