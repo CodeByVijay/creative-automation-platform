@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" fill="none">
+  <defs>
+    <linearGradient id="coGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="coAccent" x1="12" y1="10" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#A5B4FC"/>
+    </linearGradient>
+  </defs>
+  <rect width="40" height="40" rx="10" fill="url(#coGrad)"/>
+  <path d="M14.5 12.2C14.5 11.2 15.6 10.6 16.5 11.1L28.5 18.4C29.4 18.9 29.4 20.2 28.5 20.7L16.5 28C15.6 28.5 14.5 27.9 14.5 26.9V12.2Z" fill="#FFFFFF"/>
+  <path d="M27.5 8.5L28.4 10.6L30.5 11.5L28.4 12.4L27.5 14.5L26.6 12.4L24.5 11.5L26.6 10.6L27.5 8.5Z" fill="url(#coAccent)"/>
+</svg>

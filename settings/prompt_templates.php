@@ -1,0 +1,169 @@
+<?php
+require_once __DIR__ . '/../includes/settings.php';
+$admin = require_admin();
+$db = main_database();
+$types = campaign_types();
+$id = record_id();
+$error = '';
+$template = ['name' => '', 'campaign_type' => 'customer_acquisition', 'instructions' => '', 'active' => 1];
+$query = $db->prepare('SELECT name, campaign_type, instructions, active FROM prompt_templates WHERE id = ?');
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf();
+    try {
+        $action = post_value('action');
+        if ($action === 'toggle') {
+            $toggleId = setting_integer('id', 'Template ID', 1, 2147483647);
+            $db->beginTransaction();
+            $lock = $db->prepare('SELECT active FROM prompt_templates WHERE id = ? FOR UPDATE');
+            $lock->execute([$toggleId]);
+            $current = $lock->fetch(PDO::FETCH_ASSOC);
+            if (!$current) {
+                throw new InvalidArgumentException('Template could not be found.');
+            }
+            $nextActive = $current['active'] ? 0 : 1;
+            $db->prepare('UPDATE prompt_templates SET active = ? WHERE id = ?')->execute([$nextActive, $toggleId]);
+            audit_change($db, (int) $admin['id'], $nextActive ? 'enabled' : 'disabled', 'prompt_template', $toggleId, ['active']);
+            $db->commit();
+            flash_success('Prompt template ' . ($nextActive ? 'enabled' : 'disabled') . '.');
+            redirect_to('settings/prompt_templates.php');
+        }
+
+        $values = [
+            'name' => setting_text('name', 'Template name', 120),
+            'campaign_type' => setting_choice('campaign_type', 'campaign type', $types),
+            'instructions' => setting_text('instructions', 'Instructions', 12000),
+            'active' => checked_setting('active'),
+        ];
+        $db->beginTransaction();
+        if ($id) {
+            $lock = $db->prepare('SELECT name, campaign_type, instructions, active FROM prompt_templates WHERE id = ? FOR UPDATE');
+            $lock->execute([$id]);
+            $previous = $lock->fetch(PDO::FETCH_ASSOC);
+            if (!$previous) {
+                throw new InvalidArgumentException('Template could not be found.');
+            }
+            $changed = changed_fields($previous, $values);
+            if ($changed) {
+                $save = $db->prepare('UPDATE prompt_templates SET name = ?, campaign_type = ?, instructions = ?, active = ? WHERE id = ?');
+                $save->execute(array_merge(array_values($values), [$id]));
+            }
+            $savedId = $id;
+        } else {
+            $save = $db->prepare('INSERT INTO prompt_templates (name, campaign_type, instructions, active) VALUES (?, ?, ?, ?)');
+            $save->execute(array_values($values));
+            $savedId = (int) $db->lastInsertId();
+            $changed = array_keys($values);
+        }
+        if ($changed) {
+            audit_change($db, (int) $admin['id'], $id ? 'updated' : 'created', 'prompt_template', $savedId, $changed);
+        }
+        $db->commit();
+        flash_success('Prompt template saved.');
+        redirect_to('settings/prompt_templates.php');
+    } catch (Throwable $exception) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        $error = settings_error($exception);
+    }
+}
+if ($id) {
+    $query->execute([$id]);
+    $template = $query->fetch(PDO::FETCH_ASSOC);
+    if (!$template) {
+        http_response_code(404);
+        exit('Template not found.');
+    }
+}
+$filterType = isset($_GET['type']) && array_key_exists($_GET['type'], $types) ? $_GET['type'] : '';
+if ($filterType !== '') {
+    $list = $db->prepare('SELECT id, name, campaign_type, active FROM prompt_templates WHERE campaign_type = ? ORDER BY name, id');
+    $list->execute([$filterType]);
+} else {
+    $list = $db->prepare('SELECT id, name, campaign_type, active FROM prompt_templates ORDER BY name, id');
+    $list->execute();
+}
+$templates = $list->fetchAll(PDO::FETCH_ASSOC);
+$pageTitle = 'Prompt Templates';
+$pageSubtitle = 'Reusable script and storyboard instructions by campaign category';
+$activePage = 'set_prompts';
+include __DIR__ . '/../includes/header.php';
+settings_alert($error);
+?>
+<div class="row g-4">
+    <div class="col-12 col-lg-6">
+        <div class="co-card">
+            <div class="co-card-header flex-wrap gap-2">
+                <h2 class="h6 fw-bold mb-0">Saved Templates (<?= count($templates) ?>)</h2>
+                <div class="d-flex gap-2">
+                    <form method="get" class="d-flex gap-1">
+                        <select name="type" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Filter by campaign category">
+                            <option value="">All Categories</option>
+                            <?php foreach ($types as $key => $label): ?>
+                                <option value="<?= e($key) ?>"<?= selected_option($filterType, $key) ?>><?= e($label) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </form>
+                    <a class="btn btn-sm btn-outline-secondary" href="<?= e(app_url('settings/prompt_templates.php#templateForm')) ?>">New</a>
+                </div>
+            </div>
+            <div class="co-card-body">
+                <?php if (!$templates): ?>
+                    <?php render_empty_state('bi-file-earmark-text', 'No prompt templates found', 'Create a reusable template for AI script and storyboard generation.'); ?>
+                <?php endif; ?>
+                <?php foreach ($templates as $row): ?>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 border-bottom">
+                        <div class="text-break">
+                            <div class="fw-semibold"><?= e($row['name']) ?></div>
+                            <div class="small text-muted"><?= e($types[$row['campaign_type']]) ?></div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="co-badge <?= $row['active'] ? 'co-badge-success' : 'co-badge-neutral' ?>"><?= $row['active'] ? 'Active' : 'Inactive' ?></span>
+                            <form method="post" class="m-0">
+                                <?php csrf_field(); ?>
+                                <input type="hidden" name="action" value="toggle">
+                                <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary"><?= $row['active'] ? 'Disable' : 'Enable' ?></button>
+                            </form>
+                            <a class="btn btn-sm btn-outline-secondary" href="<?= e(app_url('settings/prompt_templates.php?edit=' . $row['id'] . '#templateForm')) ?>">Edit</a>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-6" id="templateForm">
+        <div class="co-card">
+            <div class="co-card-header">
+                <h2 class="h6 fw-bold mb-0"><?= $id ? 'Edit Template' : 'New Template' ?></h2>
+                <?php if ($id): ?>
+                    <a href="<?= e(app_url('settings/prompt_templates.php')) ?>" class="btn btn-sm btn-outline-secondary">Cancel</a>
+                <?php endif; ?>
+            </div>
+            <div class="co-card-body">
+                <form class="row g-3" method="post">
+                    <?php csrf_field(); ?>
+                    <input type="hidden" name="id" value="<?= $id ?>">
+                    <?php
+                    settings_input('name', 'Template Name *', $template['name'], 'text', 'maxlength="120" required placeholder="e.g., 35s Fresh Produce Reel"');
+                    settings_select('campaign_type', 'Campaign Category *', $template['campaign_type'], $types);
+                    ?>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold" for="instructions">Script &amp; Storyboard Instructions *</label>
+                        <textarea class="form-control" id="instructions" name="instructions" rows="8" maxlength="12000" required placeholder="Define hook style, scene pacing (Hook -> Product -> CTA), tone, and structured storyboard output rules..."><?= e($template['instructions']) ?></textarea>
+                        <div class="form-text">Used to guide future AI script and scene-wise storyboard generation.</div>
+                    </div>
+                    <?php settings_active((bool) $template['active'], 'Enable Template'); ?>
+                    <div class="col-12 d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary co-btn-primary"><i class="bi bi-check2 me-1"></i>Save Template</button>
+                        <?php if ($id): ?>
+                            <a href="<?= e(app_url('settings/prompt_templates.php')) ?>" class="btn btn-outline-secondary">Cancel</a>
+                        <?php endif; ?>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<?php include __DIR__ . '/../includes/footer.php'; ?>

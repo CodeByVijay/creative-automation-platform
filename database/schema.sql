@@ -1,0 +1,150 @@
+-- Import into a new, empty CreativeOps database selected by the operator.
+-- MySQL 8.x / InnoDB. Schema and initial values for Phase 2.1.
+CREATE TABLE admin_users (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    email VARCHAR(254) CHARACTER SET ascii NOT NULL UNIQUE,
+    password_hash VARCHAR(255) CHARACTER SET ascii NOT NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    auth_version INT UNSIGNED NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE login_attempts (
+    bucket CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    attempts SMALLINT UNSIGNED NOT NULL,
+    expires_at DATETIME NOT NULL,
+    INDEX (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE app_settings (
+    setting_key VARCHAR(60) PRIMARY KEY,
+    setting_value VARCHAR(255) NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE api_providers (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    service_type VARCHAR(16) NOT NULL,
+    base_url VARCHAR(512) NOT NULL DEFAULT '',
+    endpoint VARCHAR(255) NOT NULL DEFAULT '',
+    video_endpoint VARCHAR(255) NOT NULL DEFAULT '',
+    auth_method VARCHAR(12) NOT NULL,
+    auth_name VARCHAR(80) NOT NULL DEFAULT '',
+    api_key TEXT NULL,
+    headers TEXT NULL,
+    timeout_seconds SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+    price_inr DECIMAL(14,6) UNSIGNED NULL,
+    price_unit VARCHAR(50) NOT NULL DEFAULT '',
+    daily_budget_inr DECIMAL(12,2) UNSIGNED NULL,
+    active TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE (service_type, name),
+    INDEX (service_type, active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE ai_models (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    provider_id INT UNSIGNED NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    model_code VARCHAR(160) NOT NULL,
+    input_inr_per_million DECIMAL(14,6) UNSIGNED NULL,
+    output_inr_per_million DECIMAL(14,6) UNSIGNED NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE (provider_id, model_code),
+    FOREIGN KEY (provider_id) REFERENCES api_providers(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE voice_configurations (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    provider_id INT UNSIGNED NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    model_code VARCHAR(160) NOT NULL,
+    voice_code VARCHAR(160) NOT NULL,
+    language VARCHAR(35) NOT NULL,
+    gender VARCHAR(12) NOT NULL,
+    style VARCHAR(100) NOT NULL DEFAULT '',
+    speed DECIMAL(4,2) UNSIGNED NULL,
+    pitch_min DECIMAL(5,2) NULL,
+    pitch_max DECIMAL(5,2) NULL,
+    temperature_min DECIMAL(4,2) UNSIGNED NULL,
+    temperature_max DECIMAL(4,2) UNSIGNED NULL,
+    sample_rate INT UNSIGNED NULL,
+    output_format VARCHAR(12) NOT NULL DEFAULT '',
+    inr_per_thousand_chars DECIMAL(14,6) UNSIGNED NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE (provider_id, model_code, voice_code, language),
+    FOREIGN KEY (provider_id) REFERENCES api_providers(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE prompt_templates (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    campaign_type VARCHAR(32) NOT NULL,
+    instructions TEXT NOT NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX (campaign_type, active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE brand_settings (
+    id TINYINT UNSIGNED PRIMARY KEY,
+    business_name VARCHAR(120) NOT NULL DEFAULT '',
+    website_url VARCHAR(512) NOT NULL DEFAULT '',
+    primary_color CHAR(7) NOT NULL DEFAULT '#1E3A8A',
+    secondary_color CHAR(7) NOT NULL DEFAULT '#4F46E5',
+    cta VARCHAR(100) NOT NULL DEFAULT 'Shop Now',
+    contact VARCHAR(120) NOT NULL DEFAULT '',
+    subtitle_style VARCHAR(24) NOT NULL DEFAULT 'modern_bold',
+    logo_url VARCHAR(512) NOT NULL DEFAULT '',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE product_source_config (
+    id TINYINT UNSIGNED PRIMARY KEY,
+    db_host VARCHAR(253) NOT NULL,
+    db_port SMALLINT UNSIGNED NOT NULL,
+    db_name VARCHAR(64) NOT NULL,
+    db_username VARCHAR(128) NOT NULL,
+    db_password TEXT NOT NULL,
+    source_name VARCHAR(64) NOT NULL,
+    field_mapping TEXT NOT NULL,
+    image_base_url VARCHAR(512) NOT NULL DEFAULT '',
+    website_url VARCHAR(512) NOT NULL DEFAULT '',
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE activity_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    admin_id INT UNSIGNED NULL,
+    event_name VARCHAR(48) NOT NULL,
+    record_type VARCHAR(40) NOT NULL,
+    record_id INT UNSIGNED NULL,
+    changed_fields TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX (created_at),
+    INDEX (record_type, record_id, created_at),
+    FOREIGN KEY (admin_id) REFERENCES admin_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO app_settings (setting_key, setting_value) VALUES
+    ('video_duration', '35'), ('typical_min', '30'), ('typical_max', '40'),
+    ('daily_video_target', '2'), ('monthly_budget_inr', '100.00'), ('aspect_ratio', '9:16'),
+    ('video_width', '1080'), ('video_height', '1920'), ('timezone', 'Asia/Kolkata'),
+    ('simultaneous_renders', '1'), ('render_schedule', 'nighttime'),
+    ('render_start', '01:00'), ('render_end', '05:00'), ('temp_retention_hours', '24'),
+    ('media_source', 'catalog_and_stock'), ('media_cache_days', '7');
+INSERT INTO brand_settings (id) VALUES (1);
+INSERT INTO api_providers (name, service_type, base_url, endpoint, video_endpoint, auth_method, auth_name) VALUES
+    ('Auvryn Claude', 'script', '', '', '', 'header', 'x-api-key'),
+    ('Sarvam AI', 'tts', 'https://api.sarvam.ai', '/text-to-speech', '', 'header', 'api-subscription-key'),
+    ('Pixabay', 'stock', 'https://pixabay.com', '/api/', '/api/videos/', 'query', 'key');

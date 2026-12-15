@@ -1,0 +1,24 @@
+# UI Guidelines — CreativeOps Studio
+
+## Design Tokens (`assets/css/app.css`)
+- **Primary Navy**: `--co-primary: #1E3A8A`
+- **Indigo Accent**: `--co-indigo: #4F46E5` (`--co-indigo-soft: #EEF2FF`)
+- **Background / Surface**: `--co-bg: #F8FAFC`, `--co-surface: #FFFFFF`, `--co-border: #E2E8F0`
+- **Typography**: System font stack (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, ...`)
+- **Radius**: `--co-radius-sm: 8px`, `--co-radius-md: 12px`, `--co-radius-lg: 16px`
+
+## Layout & Navigation
+- **Desktop (`>= 992px`)**: Full-height fixed shell (`height: 100vh; overflow: hidden`) with fixed topbar, collapsible dark slate-navy sidebar (`248px` expanded, `72px` collapsed, state persisted in `localStorage`, Bootstrap tooltips on collapsed icons), independently scrollable `.co-sidebar-nav`, anchored `.co-sidebar-footer` (`My Profile`, `Logout`), and independently scrollable `.co-main-scroll`.
+- **Mobile (`< 992px`)**: Sticky mobile header + Bootstrap Offcanvas drawer + fixed bottom navigation (`Dashboard`, `Create`, `Projects`, `Libraries`, `More`) with `env(safe-area-inset-bottom)` support.
+- **Touch Targets**: Minimum `44px` height on mobile buttons, inputs, selects, and navigation items.
+
+## Reusable Components
+- `render_empty_state()` in `includes/functions.php` for compact, action-oriented zero-data states.
+- `window.CreativeOps.toast(message, type)` in `assets/js/app.js` for non-blocking feedback.
+- `.co-phone-preview` for `9:16` (`1080×1920`) vertical video frame preview (persistent on desktop, collapsible on mobile).
+
+## Configuration Forms
+
+- Keep provider name, service, API URL and key visible when applicable. Group endpoint paths, headers, request behavior and optional cost controls under Advanced Settings.
+- Show whether a credential is stored with a generic mask. Leave sensitive inputs blank during editing. Keep the save and logout controls at least 44px tall on mobile.
+- Use inline validation feedback and saved-change notifications. Keep model, voice, brand, product and prompt forms in their existing library or administration context.

@@ -1,0 +1,34 @@
+# CreativeOps Studio — Apache Security & Configuration
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct access to sensitive directories
+    RewriteRule ^(config|docs|database|integrations|includes|creativeops-storage)(/|$) - [F,L]
+
+    # Allow user-facing rendering/queue.php, block internal CLI/cron scripts in rendering/
+    RewriteCond %{REQUEST_URI} !/rendering/queue\.php$ [NC]
+    RewriteRule ^rendering/ - [F,L]
+
+    # Block hidden files (except .well-known)
+    RewriteRule "(^|/)\.(?!well-known)" - [F,L]
+</IfModule>
+
+# Protect sensitive file extensions
+<FilesMatch "\.(sql|md|log|ini|env|sh|bak)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Security Headers
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

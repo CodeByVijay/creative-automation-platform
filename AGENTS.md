@@ -1,0 +1,35 @@
+# AGENTS.md — CreativeOps Studio
+
+Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
+
+## 1. Architecture & Tech Stack
+- **Core PHP only**: Direct URLs, simple `includes/` (`header.php`, `sidebar.php`, `mobile_nav.php`, `footer.php`, `functions.php`).
+- **No frameworks**: Never introduce Laravel, Symfony, CodeIgniter, React, Vue, Angular, Tailwind CDN, Composer dependencies, Node.js build steps, or MVC/repository/service-layer abstractions.
+- **Database**: MySQL via PDO prepared statements only.
+- **Local Assets Only**: Bootstrap 5.3.3, Bootstrap Icons 1.11.3, and jQuery 3.7.1 are stored in `assets/vendor/`. Never add external CDN URLs.
+
+## 2. Two-Database Rule
+1. **Main DB (`$db`)**: CreativeOps Studio tables (users, settings, projects, scenes, render jobs, API config, usage logs).
+2. **Product DB (`$productDb`)**: Strictly **read-only (`SELECT` only)** on existing product tables/views. Never modify, insert, update, delete, or duplicate the product master, and never access customer/order/payment tables.
+
+## 3. Mobile-First UI/UX
+- Primary users operate on mobile phones. Verify at 320px, 360px, 375px, 390px, 430px, 768px, 1024px, 1440px, and 1920px.
+- Minimum `44px` touch targets, zero horizontal overflow, sticky bottom mobile nav (`< 992px`), collapsible desktop sidebar.
+
+## 4. Security & Storage
+- Private storage (`creativeops-storage/`) must live outside the public webroot.
+- Never hardcode credentials, API keys, or `localhost`/production URLs. Use `BASE_PATH` / `app_url()`.
+- Never deploy, commit, push, or run paid API calls without explicit user approval.
+
+## 5. Multi-Agent Continuity
+- Inspect `docs/HANDOVER.md` and `docs/DEVELOPMENT_PROGRESS.md` before starting work.
+- Update both files before finishing any phase or task.
+- Do not rewrite existing working modules unnecessarily or expand scope (Poster/Caption Studios are future phases).
+
+## 6. Dynamic Configuration
+- Keep API providers, URLs, authentication, model and voice settings, prices, budgets, prompts, branding, product sources, media preferences and video/render defaults editable by administrators. Use seeded rows for initial defaults and compatible provider templates.
+- Keep provider identity, service, API URL and credential entry on the primary form. Place relevant protocol fields under Advanced Settings. Keep model, voice and prompt editing in their own pages.
+- Guard protected reads and POST handlers with `require_admin()`. Require CSRF on every state-changing browser request. Record configuration changes in the same transaction as the write, with field names only.
+- Keep bootstrap database configuration and encryption keys outside the document root. Rotate encrypted values through approved tools or the admin UI. Never render existing credentials or put them in diagnostics.
+- Validate external URLs on save. Before implementing outbound integrations, validate the resolved addresses at connection time, pin a vetted public address while verifying the original TLS hostname, and disable redirects and proxies. Use simple provider-specific adapters.
+- Check the actual web PHP version and the hosting database authentication plugin. Reuse the isolated headless Chromium environment. Verify Apache denies sensitive paths over HTTP on the hosting configuration in use.
