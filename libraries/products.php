@@ -45,9 +45,12 @@ include __DIR__ . '/../includes/header.php';
                             <h3 class="h6 fw-bold mb-1"><?= e((string) $product['name']) ?></h3>
                             <?php if (isset($product['category'])): ?><p class="small text-muted mb-1"><?= e((string) $product['category']) ?></p><?php endif; ?>
                             <?php if (isset($product['description'])): ?><p class="small mb-2"><?= e((string) $product['description']) ?></p><?php endif; ?>
-                            <?php foreach (['sku' => 'SKU', 'price' => 'Price', 'weight' => 'Weight', 'quantity' => 'Quantity'] as $key => $label): ?>
-                                <?php if (isset($product[$key])): ?><div class="small"><strong><?= e($label) ?></strong> <?= e((string) $product[$key]) ?></div><?php endif; ?>
+                            <?php foreach (['sku' => 'SKU', 'price' => 'Price', 'weight' => 'Weight', 'quantity' => 'Quantity', 'availability' => 'Availability', 'status' => 'Status'] as $key => $label): ?>
+                                <?php if (isset($product[$key]) && $product[$key] !== ''): ?><div class="small"><strong><?= e($label) ?></strong> <?= e((string) $product[$key]) ?></div><?php endif; ?>
                             <?php endforeach; ?>
+                            <?php if (!empty($product['variants'])): ?>
+                                <div class="small text-muted mt-1"><?= count($product['variants']) ?> variant(s)</div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 <?php endforeach; ?>

@@ -13,14 +13,14 @@ class ChatModelListUnsupported extends ChatProviderError
 {
 }
 
-function chat_provider(PDO $db, int $id, bool $enabled = true): array
+function chat_provider(PDO $db, int $id, bool $enabled = true, bool $lock = false): array
 {
     $query = $db->prepare("SELECT id, service_type, active, chat_protocol, base_url, endpoint, models_endpoint,
-        auth_method, auth_name, api_key, headers, timeout_seconds FROM api_providers WHERE id = ?");
+        auth_method, auth_name, api_key, headers, timeout_seconds FROM api_providers WHERE id = ?" . ($lock ? ' FOR SHARE' : ''));
     $query->execute([$id]);
     $provider = $query->fetch(PDO::FETCH_ASSOC);
-    if (!$provider || $provider['service_type'] !== 'script' || $provider['chat_protocol'] !== 'openai_chat'
-        || ($enabled && !(int) $provider['active'])) {
+    if (!$provider || $provider['service_type'] !== 'script'
+        || ($enabled && ($provider['chat_protocol'] !== 'openai_chat' || !(int) $provider['active']))) {
         throw new InvalidArgumentException('Choose a configured OpenAI-compatible script provider.');
     }
     return $provider;
@@ -59,6 +59,7 @@ function chat_request(array $provider, string $path, ?array $payload = null): ar
 
     $headers = ['Accept: application/json'];
     $key = $provider['api_key'] === null ? '' : decrypted_setting($provider['api_key'], 'provider-key');
+    $credentials = $key === '' ? [] : [$key];
     $method = $provider['auth_method'];
     $authName = $provider['auth_name'];
     if ($method !== 'none' && ($key === '' || preg_match('/[\x00-\x20\x7f]/', $key))) {
@@ -84,6 +85,9 @@ function chat_request(array $provider, string $path, ?array $payload = null): ar
                 throw new InvalidArgumentException('Review the saved additional provider headers.');
             }
             $headers[] = $name . ': ' . $value;
+            if ($value !== '') {
+                $credentials[] = $value;
+            }
         }
     }
 
@@ -164,35 +168,67 @@ function chat_request(array $provider, string $path, ?array $payload = null): ar
         if ($status === 404 || $status === 405) {
             throw new ChatProviderError('The provider could not find the chat endpoint or model. Check both saved values.');
         }
-        throw new ChatProviderError('The provider rejected the request. Check the saved model and supported parameters.');
+        throw new ChatProviderError($payload === null
+            ? 'The provider rejected the model list request (HTTP ' . $status . '). Check the saved path and account access.'
+            : 'The provider rejected the request. Check the saved model and supported parameters.');
     }
     if (!is_array($result)) {
         throw new ChatProviderError('The provider returned an unreadable response.');
     }
     $content = $result['choices'][0]['message']['content'] ?? null;
-    if ($key !== '' && is_string($content) && strpos($content, $key) !== false) {
+    if ($payload !== null && $key !== '' && is_string($content) && strpos($content, $key) !== false) {
         throw new ChatProviderError('The provider returned an unsafe script response.');
+    }
+    if ($payload === null && is_array($result['data'] ?? null)) {
+        foreach ($result['data'] as $item) {
+            foreach (['id', 'name', 'display_name'] as $field) {
+                $value = $item[$field] ?? null;
+                foreach (is_string($value) ? $credentials : [] as $credential) {
+                    if (strpos($value, $credential) !== false) {
+                        throw new ChatProviderError('The provider returned credentials in its model data.');
+                    }
+                }
+            }
+        }
     }
     return $result;
 }
 
-function chat_provider_models(array $provider): array
+function chat_model_catalog(array $provider): array
 {
     if ($provider['models_endpoint'] === '' || rtrim($provider['models_endpoint'], '/') === rtrim($provider['endpoint'], '/')) {
-        throw new InvalidArgumentException('Save a separate model list path to verify the provider without generating content.');
+        throw new ChatModelListUnsupported('Save a separate model list path in Advanced Settings to use discovery.');
     }
     $result = chat_request($provider, $provider['models_endpoint']);
-    if (!isset($result['data']) || !is_array($result['data'])) {
+    if (!isset($result['data']) || !is_array($result['data']) || array_values($result['data']) !== $result['data']) {
         throw new ChatProviderError('The provider did not return a model list.');
     }
-    $ids = [];
+    $models = [];
     foreach ($result['data'] as $item) {
-        if (isset($item['id']) && is_string($item['id']) && $item['id'] !== '') {
-            $ids[] = $item['id'];
+        $id = $item['id'] ?? null;
+        if (!is_string($id) || $id === '' || trim($id) !== $id || mb_strlen($id, 'UTF-8') > 160
+            || preg_match('/[\x00-\x1f\x7f]/', $id) || isset($models[$id])) {
+            continue;
         }
+        $name = $item['display_name'] ?? $item['name'] ?? '';
+        $name = is_string($name) ? trim($name) : '';
+        $models[$id] = [
+            'id' => $id,
+            'name' => mb_substr($name === '' || preg_match('/[\x00-\x1f\x7f]/', $name) ? $id : $name, 0, 100, 'UTF-8'),
+        ];
     }
-    if ($result['data'] && !$ids) {
+    if ($result['data'] && !$models) {
         throw new ChatProviderError('The provider returned an invalid model list.');
     }
-    return $ids;
+    return $models;
+}
+
+function chat_provider_models(array $provider): array
+{
+    return array_column(chat_model_catalog($provider), 'id');
+}
+
+function chat_model_cache_key(array $provider): string
+{
+    return hash('sha256', serialize($provider));
 }

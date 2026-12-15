@@ -27,4 +27,7 @@ return [
     'encryption_key' => '',
     // One-time token required for web-based First-Time Administrator Setup (at least 16 chars).
     'install_token' => '',
+    // Required when the product database account uses a database-level SELECT grant (e.g., cPanel).
+    // List only approved catalog tables or views so sensitive tables remain inaccessible.
+    'product_allowed_tables' => [],
 ];

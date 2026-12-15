@@ -53,9 +53,22 @@ The wizard reads the selected catalog product IDs and includes only the mapped n
 
 ## Product database
 
-Give the product account direct `SELECT` grants on the intended product table or approved views. The catalog picker and reads require scoped grants and reject global privileges, database-wide grants, active roles, write grants and grant options on the selected database. Keep unrelated data out of the approved tables and the columns exposed by any catalog view. Use separate credentials from the Studio account. Remote product hosts require the configured trusted TLS CA bundle and server certificate verification.
+Studio supports both **single-table** and **multi-table** read-only product catalogs under two strict `SELECT`-only permission models:
 
-At **Product Source**, enter connection details and load tables. Choose the approved source and load its columns. Map ID and name, plus any optional description, category, SKU, price, image, weight and quantity fields. Exact column names may contain letters, numbers, underscores, dollar signs or hyphens and must start with a letter, number or underscore. A newly entered password can carry forward for ten minutes in the encrypted server-side session draft for the same connection. **Verify and Save** persists the configuration and shows up to five catalog rows. The Product Library and video wizard can read up to 50 entries. The Studio continues to work during a catalog outage.
+1. **Table/View-level `SELECT` grants (recommended when available):** Grant `SELECT` only on the intended product tables or approved views (for example, `GRANT SELECT ON shop_db.v_public_products TO 'catalog_ro'@'localhost';`).
+2. **cPanel shared hosting (database-level `SELECT`):** In **cPanel -> MySQL Databases -> Add User to Database**, assign a dedicated MySQL user with **only `SELECT`** checked. Studio dynamically discovers non-sensitive tables/views in the admin panel without requiring manual `config/private.php` edits, and restricts runtime queries strictly to the tables explicitly approved in **Product Source**. Note that application-level table filtering is **not** equivalent to database-level isolation: if the same database also holds `customers`, `orders`, or `payments`, use a dedicated catalog database or table-level grants for true MySQL-level isolation. Optional `product_allowed_tables` in `config/private.php` remains available as an extra server-side ceiling.
+
+The catalog picker and reads always reject global privileges, active roles, write grants (`INSERT`, `UPDATE`, `DELETE`, `ALTER`, etc.), administrative privileges, and `GRANT OPTION` on the account. Remote product hosts require the configured trusted TLS CA bundle and server certificate verification.
+
+At **Product Source**, administrators configure catalogs in 6 steps:
+1. **Connect Database** and load metadata.
+2. **Select Tables** (Primary Product Table + Primary Key, plus any Related Tables).
+3. **Configure Relationships** (`1:1`, `1:N`, `N:1`, direct or nested, including mapping tables), with automatic suggestions from `INFORMATION_SCHEMA.KEY_COLUMN_USAGE` foreign keys.
+4. **Map Fields & Filters** (product, category, variant, media, attribute, pricing, availability, and active/published status columns, plus safe parameterized filters).
+5. **Preview Products** (up to 5 sample rows).
+6. **Verify and Save** (persisting `source_name`, `field_mapping`, and `relation_config` in `product_source_config`).
+
+Existing installations upgrading from earlier versions should apply [database/upgrade_product_relations.sql](../database/upgrade_product_relations.sql) (idempotent) to add the `relation_config` column. Existing single-table configurations continue working without changes. The Product Library and video wizard can read up to 50 entries, and Studio continues to work during a catalog outage.
 
 ## Web access and sessions
 

@@ -122,6 +122,7 @@ CREATE TABLE product_source_config (
     db_password TEXT NOT NULL,
     source_name VARCHAR(64) NOT NULL,
     field_mapping TEXT NOT NULL,
+    relation_config TEXT NULL,
     image_base_url VARCHAR(512) NOT NULL DEFAULT '',
     website_url VARCHAR(512) NOT NULL DEFAULT '',
     active TINYINT(1) NOT NULL DEFAULT 1,
