@@ -488,16 +488,16 @@ if ($grantMode === 'database'): ?>
                 </div>
                 <div class="col-12">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                        <div class="form-label small fw-semibold mb-0">
-                            Related Tables <span class="text-muted fw-normal">(Optional — for multi-table catalogs)</span>
-                            <span class="badge text-bg-light border ms-1" id="relatedSelectedCount"><?= count($selectedRelated) ?> selected</span>
+                        <div class="form-label small fw-semibold mb-0 d-flex align-items-center gap-2 flex-wrap">
+                            <span>Related Tables <span class="text-muted fw-normal">(Optional — for multi-table catalogs)</span></span>
+                            <span class="badge text-bg-light border" id="relatedSelectedCount"><?= count($selectedRelated) ?> selected</span>
                         </div>
-                        <div class="d-flex flex-wrap align-items-center gap-2">
-                            <div class="form-check form-switch mb-0 small d-flex align-items-center gap-1">
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <div class="form-check form-switch mb-0 small d-flex align-items-center gap-2">
                                 <input class="form-check-input mt-0" type="checkbox" id="relatedSelectedOnly">
                                 <label class="form-check-label" for="relatedSelectedOnly">Selected only</label>
                             </div>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" id="clearRelatedTablesBtn">Clear</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="clearRelatedTablesBtn"<?= count($selectedRelated) === 0 ? ' disabled' : '' ?>>Clear</button>
                         </div>
                     </div>
                     <div class="input-group input-group-sm mb-2">
@@ -508,15 +508,18 @@ if ($grantMode === 'database'): ?>
                         <div class="row g-2">
                             <?php foreach ($tableOptions as $tbl): ?>
                                 <?php $isRelChecked = in_array($tbl, $selectedRelated, true); ?>
-                                <div class="col-12 col-sm-6 col-lg-4 co-related-table-item" data-table="<?= e(strtolower($tbl)) ?>">
-                                    <label class="form-check border rounded-2 px-3 py-2 d-flex align-items-center gap-2 small mb-0 bg-white co-table-picker-item">
-                                        <input class="form-check-input mt-0 flex-shrink-0 co-related-table-cb" type="checkbox" name="related_tables[]" value="<?= e($tbl) ?>"<?= $isRelChecked ? ' checked' : '' ?>>
+                                <div class="col-12 col-md-6 col-lg-4 co-related-table-item" data-table="<?= e(strtolower($tbl)) ?>">
+                                    <label class="co-table-picker-item d-flex align-items-center gap-2 small mb-0 w-100<?= $isRelChecked ? ' is-selected' : '' ?>">
+                                        <input class="form-check-input co-related-table-cb" type="checkbox" name="related_tables[]" value="<?= e($tbl) ?>"<?= $isRelChecked ? ' checked' : '' ?>>
                                         <span class="text-break"><?= e($tbl) ?></span>
                                     </label>
                                 </div>
                             <?php endforeach; ?>
                         </div>
-                        <p class="small text-muted text-center my-2 d-none" id="relatedTablesEmpty">No matching tables.</p>
+                        <div class="text-center py-3 text-muted small d-none" id="relatedTablesEmpty">
+                            <i class="bi bi-search d-block fs-5 mb-1" aria-hidden="true"></i>
+                            No tables match your current search or filter.
+                        </div>
                     </div>
                 </div>
                 <div class="col-12">
@@ -862,12 +865,14 @@ document.addEventListener('DOMContentLoaded', function () {
             var $item = $(this);
             var tbl = String($item.attr('data-table') || '');
             var checked = $item.find('.co-related-table-cb').is(':checked');
+            $item.find('.co-table-picker-item').toggleClass('is-selected', checked);
             if (checked) selectedCount++;
             var show = (!q || tbl.indexOf(q) !== -1) && (!selectedOnly || checked);
             $item.toggleClass('d-none', !show);
             if (show) visible++;
         });
         $('#relatedSelectedCount').text(selectedCount + ' selected');
+        $('#clearRelatedTablesBtn').prop('disabled', selectedCount === 0);
         $('#relatedTablesEmpty').toggleClass('d-none', visible > 0);
     }
 
@@ -875,6 +880,12 @@ document.addEventListener('DOMContentLoaded', function () {
     $('#relatedSelectedOnly').on('change', filterRelatedTables);
     $(document).on('change', '.co-related-table-cb', filterRelatedTables);
     $('#clearRelatedTablesBtn').on('click', function () {
+        if (!$('.co-related-table-cb:checked').length) {
+            return;
+        }
+        if (!window.confirm('Clear all selected related tables?')) {
+            return;
+        }
         $('.co-related-table-cb').prop('checked', false);
         filterRelatedTables();
     });

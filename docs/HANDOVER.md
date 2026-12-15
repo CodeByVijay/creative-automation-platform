@@ -1,5 +1,11 @@
 # Agent Handover
 
+## Global Select2, Product Library & Product Source UI/UX
+
+- **Local Select2 4.0.13**: Bundled in `assets/vendor/select2/` and initialized globally via `CreativeOps.initSelect2(container)` in `assets/js/app.js`. Controls with `<= 2` options remain native unless `data-select2="true"` is set; use `.no-select2` or `data-select2="false"` to opt out. Call `CreativeOps.initSelect2($row)` after adding dynamic rows and `.trigger('change.select2')` after programmatic `.val()` or `<option>` updates.
+- **Product Library (`libraries/products.php`)**: Uses server-side pagination (`24` per page via `product_catalog_count()` and `product_catalog(..., $offset)`), `.co-product-media` (`object-fit: contain`) + `.co-product-badges` (no Bootstrap `.ratio` child stretching), 7-column variant table, `<dl>` attributes, and single-backdrop modal-to-lightbox switching.
+- **Product Source (`settings/product_source.php`)**: Steps 1–4 are collapsible with completion badges, and Related Tables uses a searchable, scrollable `.co-table-picker-list` with selected-only and clear controls.
+
 ## Product Library Images & Dynamic Media Mapping
 
 - `config/product_database.php` resolves all product, gallery, and variant image paths via `product_resolve_image_url()` using `image_base_url`, orders galleries by `media_is_primary` then `media_sort_order`, and returns `image`, `media[]`, and `gallery[]` on each product (supporting both legacy `image` mappings and new `media_*` mappings without requiring a Studio DB schema upgrade).

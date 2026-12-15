@@ -137,7 +137,7 @@ include __DIR__ . '/../includes/header.php';
             <span class="small text-muted">Page <?= $page ?> of <?= $totalPages ?></span>
         </div>
         <div class="co-card-body">
-            <div class="row g-3" id="productCatalogGrid">
+            <div class="co-product-grid" id="productCatalogGrid">
                 <?php foreach ($products as $product): ?>
                     <?php
                     $gallery = $product['gallery'] ?? [];
@@ -181,10 +181,10 @@ include __DIR__ . '/../includes/header.php';
                         'attributes' => $product['attributes'] ?? [],
                     ];
                     ?>
-                    <div class="col-12 col-sm-6 col-xl-4 co-product-col"
+                    <div class="co-product-col"
                         data-search="<?= e($searchBlob) ?>"
                         data-category="<?= e(strtolower($catText)) ?>">
-                        <div class="border rounded-3 overflow-hidden h-100 d-flex flex-column bg-white">
+                        <div class="co-product-card">
                             <div class="co-product-media">
                                 <?php if ($primaryImage !== ''): ?>
                                     <button type="button" class="co-product-img-btn"
@@ -198,41 +198,45 @@ include __DIR__ . '/../includes/header.php';
                                     </button>
                                 <?php endif; ?>
                                 <div class="d-flex flex-column align-items-center justify-content-center text-muted co-product-img-fallback<?= $primaryImage !== '' ? ' d-none' : '' ?>">
-                                    <i class="bi bi-image fs-2 mb-1" aria-hidden="true"></i>
-                                    <span class="small">No image</span>
+                                    <i class="bi bi-image fs-3 mb-1" aria-hidden="true"></i>
+                                    <span style="font-size: 0.72rem;">No image</span>
                                 </div>
                                 <div class="co-product-badges">
-                                    <span class="badge text-bg-dark bg-opacity-75">
+                                    <span class="badge text-bg-dark bg-opacity-75" style="font-size: 0.7rem;">
                                         <i class="bi bi-images me-1" aria-hidden="true"></i><?= $imageCount ?>
                                     </span>
                                     <?php if ($variantCount > 0): ?>
-                                        <span class="badge text-bg-primary">
-                                            <?= $variantCount ?> variant<?= $variantCount === 1 ? '' : 's' ?>
+                                        <span class="badge text-bg-primary" style="font-size: 0.7rem;">
+                                            <?= $variantCount ?> var
                                         </span>
                                     <?php endif; ?>
                                 </div>
                             </div>
-                            <div class="p-3 d-flex flex-column flex-grow-1 text-break">
-                                <h3 class="h6 fw-bold mb-1"><?= e((string) $product['name']) ?></h3>
+                            <div class="co-product-card-body text-break">
+                                <h3 class="co-product-title" title="<?= e((string) $product['name']) ?>"><?= e((string) $product['name']) ?></h3>
                                 <?php if ($catText !== ''): ?>
-                                    <p class="small text-muted mb-2"><?= e($catText) ?></p>
+                                    <div class="text-muted text-truncate mb-1" style="font-size: 0.74rem;"><?= e($catText) ?></div>
                                 <?php endif; ?>
                                 <?php if ($shortDesc !== ''): ?>
-                                    <p class="small text-secondary mb-2"><?= e($shortDesc) ?></p>
+                                    <p class="co-product-desc"><?= e($shortDesc) ?></p>
                                 <?php endif; ?>
-                                <div class="small mt-auto mb-3 d-flex flex-column gap-1">
-                                    <?php if ($priceText !== '—'): ?>
-                                        <div><strong>Price:</strong> <?= e($priceText) ?></div>
+                                <div class="mt-auto pt-1">
+                                    <?php if ($priceText !== '—' || $availText !== '—'): ?>
+                                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-2" style="font-size: 0.78rem;">
+                                            <?php if ($priceText !== '—'): ?>
+                                                <span class="fw-bold text-dark"><?= e($priceText) ?></span>
+                                            <?php endif; ?>
+                                            <?php if ($availText !== '—'): ?>
+                                                <span class="text-muted"><?= e($availText) ?></span>
+                                            <?php endif; ?>
+                                        </div>
                                     <?php endif; ?>
-                                    <?php if ($availText !== '—'): ?>
-                                        <div><strong>Availability:</strong> <?= e($availText) ?></div>
-                                    <?php endif; ?>
+                                    <button type="button"
+                                        class="btn btn-outline-primary btn-sm w-100 co-view-product-btn"
+                                        data-product="<?= e(json_encode($productPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
+                                        <i class="bi bi-eye me-1" aria-hidden="true"></i>View Details
+                                    </button>
                                 </div>
-                                <button type="button"
-                                    class="btn btn-outline-primary btn-sm w-100 co-view-product-btn"
-                                    data-product="<?= e(json_encode($productPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
-                                    <i class="bi bi-eye me-1" aria-hidden="true"></i>View Details
-                                </button>
                             </div>
                         </div>
                     </div>
@@ -280,7 +284,7 @@ include __DIR__ . '/../includes/header.php';
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-12 col-md-5">
-                            <div class="co-product-media border rounded-3 mb-2">
+                            <div class="co-product-detail-media mb-2">
                                 <img id="detailMainImage" src="" alt="" class="co-product-card-img d-none" style="cursor: zoom-in;">
                                 <div id="detailImageFallback" class="d-flex flex-column align-items-center justify-content-center text-muted">
                                     <i class="bi bi-image fs-1 mb-1" aria-hidden="true"></i>

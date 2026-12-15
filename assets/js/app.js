@@ -93,6 +93,9 @@
                 }
 
                 $el.select2(opts);
+                if (allowClear && !el.multiple) {
+                    $el.next('.select2-container').find('.select2-selection--single').addClass('co-select2-clearable');
+                }
             });
         }
     };
