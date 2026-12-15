@@ -177,9 +177,20 @@ function settings_error(Throwable $error): string
         http_response_code(422);
         return $error->getMessage();
     }
-    if ($error instanceof PDOException && $error->getCode() === '23000') {
-        http_response_code(422);
-        return 'A configuration with these identifiers already exists or is in use.';
+    if ($error instanceof PDOException) {
+        $sqlState = (string) ($error->errorInfo[0] ?? $error->getCode());
+        $driverCode = (int) ($error->errorInfo[1] ?? 0);
+        if ($sqlState === '23000' || $driverCode === 1062) {
+            http_response_code(422);
+            return 'A configuration with these identifiers already exists or is in use.';
+        }
+        error_log(sprintf('CreativeOps settings save failed (PDOException SQLSTATE=%s code=%d).', $sqlState, $driverCode));
+        if ($sqlState === '42S22' || $driverCode === 1054 || $sqlState === '42S02' || $driverCode === 1146) {
+            http_response_code(503);
+            return 'Database schema is missing an expected column or table. Apply the required database upgrade SQL script and try again.';
+        }
+        http_response_code(503);
+        return 'Your changes could not be saved. Please try again.';
     }
     error_log('CreativeOps settings save failed (' . get_class($error) . ').');
     http_response_code(503);

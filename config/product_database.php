@@ -158,6 +158,30 @@ function connect_product_database(array $source): PDO
         $source['db_username'], decrypted_setting($source['db_password'], 'product-password'), mysql_connection_options(2, $ca));
 }
 
+function product_schema_pattern_matches(string $grantSchema, string $database): bool
+{
+    // Reject unescaped '%' wildcards in schema-level grants.
+    if (preg_match('/(?<!\\\\)%/', $grantSchema) === 1) {
+        return false;
+    }
+    // cPanel escapes '_' as '\_' in mysql.db / INFORMATION_SCHEMA.SCHEMA_PRIVILEGES.TABLE_SCHEMA.
+    $unescaped = strtr($grantSchema, ['\\_' => '_', '\\%' => '%']);
+    return $unescaped === $database;
+}
+
+function product_reject_excessive_grant(string $grantee, string $source, string $schema, string $privilege, string $grantable): void
+{
+    error_log(sprintf(
+        'CreativeOps product DB permission rejected [grantee=%s, source=%s, schema=%s, privilege=%s, grantable=%s].',
+        $grantee,
+        $source,
+        $schema,
+        $privilege,
+        $grantable
+    ));
+    throw new InvalidArgumentException('Excessive permissions: this MySQL account has write, administrative, or grant privileges. Use a dedicated read-only account with only SELECT permission.');
+}
+
 function product_account_grant_mode(PDO $productDb, string $database): array
 {
     $identity = $productDb->prepare("SELECT COALESCE(CURRENT_ROLE(), 'NONE') AS active_roles,
@@ -168,41 +192,58 @@ function product_account_grant_mode(PDO $productDb, string $database): array
     if (!$account || empty($account['grantee'])) {
         throw new InvalidArgumentException('Unable to verify the MySQL account identity.');
     }
-    $grantee = $account['grantee'];
+    $grantee = (string) $account['grantee'];
     $activeRoles = strtoupper(trim((string) ($account['active_roles'] ?? 'NONE')));
     if ($activeRoles !== '' && $activeRoles !== 'NONE') {
+        error_log(sprintf('CreativeOps product DB permission rejected [grantee=%s, active_roles=%s].', $grantee, $activeRoles));
         throw new InvalidArgumentException('Excessive permissions: disable active MySQL roles and use a dedicated read-only account.');
     }
 
-    // Reject global, write, administrative, or grantable privileges anywhere on the account.
-    $excessive = $productDb->prepare("SELECT 1 FROM INFORMATION_SCHEMA.USER_PRIVILEGES
-        WHERE GRANTEE = ? AND (PRIVILEGE_TYPE <> 'USAGE' OR IS_GRANTABLE = 'YES')
-        UNION ALL SELECT 1 FROM INFORMATION_SCHEMA.SCHEMA_PRIVILEGES
-        WHERE GRANTEE = ? AND (TABLE_SCHEMA <> ? OR PRIVILEGE_TYPE <> 'SELECT' OR IS_GRANTABLE = 'YES')
-        UNION ALL SELECT 1 FROM INFORMATION_SCHEMA.TABLE_PRIVILEGES
-        WHERE GRANTEE = ? AND (TABLE_SCHEMA <> ? OR PRIVILEGE_TYPE <> 'SELECT' OR IS_GRANTABLE = 'YES')
-        UNION ALL SELECT 1 FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES
-        WHERE GRANTEE = ? AND (TABLE_SCHEMA <> ? OR PRIVILEGE_TYPE <> 'SELECT' OR IS_GRANTABLE = 'YES')
-        LIMIT 1");
-    $excessive->execute([$grantee, $grantee, $database, $grantee, $database, $grantee, $database]);
-    if ($excessive->fetchColumn()) {
-        throw new InvalidArgumentException('Excessive permissions: this MySQL account has write, administrative, or grant privileges. Use a dedicated read-only account with only SELECT permission.');
+    $userStmt = $productDb->prepare('SELECT PRIVILEGE_TYPE, IS_GRANTABLE FROM INFORMATION_SCHEMA.USER_PRIVILEGES WHERE GRANTEE = ?');
+    $userStmt->execute([$grantee]);
+    foreach ($userStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $priv = strtoupper((string) ($row['PRIVILEGE_TYPE'] ?? ''));
+        $grantable = strtoupper((string) ($row['IS_GRANTABLE'] ?? 'NO'));
+        if ($priv !== 'USAGE' || $grantable === 'YES') {
+            product_reject_excessive_grant($grantee, 'USER_PRIVILEGES', '*', $priv, $grantable);
+        }
     }
 
-    $tableQuery = $productDb->prepare("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLE_PRIVILEGES
-        WHERE GRANTEE = ? AND TABLE_SCHEMA = ? AND PRIVILEGE_TYPE = 'SELECT'
-        UNION SELECT TABLE_NAME FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES
-        WHERE GRANTEE = ? AND TABLE_SCHEMA = ? AND PRIVILEGE_TYPE = 'SELECT'
-        ORDER BY TABLE_NAME");
-    $tableQuery->execute([$grantee, $database, $grantee, $database]);
-    $tableGranted = array_values(array_filter($tableQuery->fetchAll(PDO::FETCH_COLUMN), 'product_identifier'));
+    $hasSchemaSelect = false;
+    $schemaStmt = $productDb->prepare('SELECT TABLE_SCHEMA, PRIVILEGE_TYPE, IS_GRANTABLE FROM INFORMATION_SCHEMA.SCHEMA_PRIVILEGES WHERE GRANTEE = ?');
+    $schemaStmt->execute([$grantee]);
+    foreach ($schemaStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $schema = (string) ($row['TABLE_SCHEMA'] ?? '');
+        $priv = strtoupper((string) ($row['PRIVILEGE_TYPE'] ?? ''));
+        $grantable = strtoupper((string) ($row['IS_GRANTABLE'] ?? 'NO'));
+        if (!product_schema_pattern_matches($schema, $database) || $priv !== 'SELECT' || $grantable === 'YES') {
+            product_reject_excessive_grant($grantee, 'SCHEMA_PRIVILEGES', $schema, $priv, $grantable);
+        }
+        $hasSchemaSelect = true;
+    }
 
-    $schemaQuery = $productDb->prepare("SELECT 1 FROM INFORMATION_SCHEMA.SCHEMA_PRIVILEGES
-        WHERE GRANTEE = ? AND TABLE_SCHEMA = ? AND PRIVILEGE_TYPE = 'SELECT' LIMIT 1");
-    $schemaQuery->execute([$grantee, $database]);
-    $hasSchemaSelect = (bool) $schemaQuery->fetchColumn();
+    $tableGranted = [];
+    foreach (['TABLE_PRIVILEGES', 'COLUMN_PRIVILEGES'] as $privTable) {
+        $stmt = $productDb->prepare("SELECT TABLE_SCHEMA, TABLE_NAME, PRIVILEGE_TYPE, IS_GRANTABLE FROM INFORMATION_SCHEMA.$privTable WHERE GRANTEE = ?");
+        $stmt->execute([$grantee]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $schema = (string) ($row['TABLE_SCHEMA'] ?? '');
+            $tableName = (string) ($row['TABLE_NAME'] ?? '');
+            $priv = strtoupper((string) ($row['PRIVILEGE_TYPE'] ?? ''));
+            $grantable = strtoupper((string) ($row['IS_GRANTABLE'] ?? 'NO'));
+            if ($schema !== $database || $priv !== 'SELECT' || $grantable === 'YES') {
+                product_reject_excessive_grant($grantee, $privTable, $schema . '.' . $tableName, $priv, $grantable);
+            }
+            if (product_identifier($tableName)) {
+                $tableGranted[] = $tableName;
+            }
+        }
+    }
+    $tableGranted = array_values(array_unique($tableGranted));
+    sort($tableGranted, SORT_STRING);
 
     if (!$hasSchemaSelect && !$tableGranted) {
+        error_log(sprintf('CreativeOps product DB permission rejected [grantee=%s, reason=no_select_grant, database=%s].', $grantee, $database));
         throw new InvalidArgumentException('Insufficient permissions: this MySQL account has no SELECT permission on the specified database.');
     }
 
