@@ -3,27 +3,29 @@ require_once __DIR__ . '/../includes/settings.php';
 $admin = require_admin();
 $db = main_database();
 $types = campaign_types();
-$id = record_id();
+$id = $_SERVER['REQUEST_METHOD'] === 'POST' ? 0 : record_id();
 $error = '';
 $template = ['name' => '', 'campaign_type' => 'customer_acquisition', 'instructions' => '', 'active' => 1];
 $query = $db->prepare('SELECT name, campaign_type, instructions, active FROM prompt_templates WHERE id = ?');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
+    $id = record_id();
     try {
         $action = post_value('action');
-        if ($action === 'toggle') {
-            $toggleId = setting_integer('id', 'Template ID', 1, 2147483647);
+        if ($action === 'enable' || $action === 'disable') {
             $db->beginTransaction();
             $lock = $db->prepare('SELECT active FROM prompt_templates WHERE id = ? FOR UPDATE');
-            $lock->execute([$toggleId]);
+            $lock->execute([$id]);
             $current = $lock->fetch(PDO::FETCH_ASSOC);
             if (!$current) {
                 throw new InvalidArgumentException('Template could not be found.');
             }
-            $nextActive = $current['active'] ? 0 : 1;
-            $db->prepare('UPDATE prompt_templates SET active = ? WHERE id = ?')->execute([$nextActive, $toggleId]);
-            audit_change($db, (int) $admin['id'], $nextActive ? 'enabled' : 'disabled', 'prompt_template', $toggleId, ['active']);
+            $nextActive = $action === 'enable' ? 1 : 0;
+            if ((int) $current['active'] !== $nextActive) {
+                $db->prepare('UPDATE prompt_templates SET active = ? WHERE id = ?')->execute([$nextActive, $id]);
+                audit_change($db, (int) $admin['id'], $nextActive ? 'enabled' : 'disabled', 'prompt_template', $id, ['active']);
+            }
             $db->commit();
             flash_success('Prompt template ' . ($nextActive ? 'enabled' : 'disabled') . '.');
             redirect_to('settings/prompt_templates.php');
@@ -76,7 +78,17 @@ if ($id) {
         exit('Template not found.');
     }
 }
-$filterType = isset($_GET['type']) && array_key_exists($_GET['type'], $types) ? $_GET['type'] : '';
+if ($error !== '' && post_value('action') === '') {
+    $template['name'] = post_value('name');
+    $template['instructions'] = post_value('instructions');
+    $submittedType = post_value('campaign_type');
+    if (isset($types[$submittedType])) {
+        $template['campaign_type'] = $submittedType;
+    }
+    $template['active'] = checked_setting('active');
+}
+$requestedType = $_GET['type'] ?? '';
+$filterType = is_string($requestedType) && isset($types[$requestedType]) ? $requestedType : '';
 if ($filterType !== '') {
     $list = $db->prepare('SELECT id, name, campaign_type, active FROM prompt_templates WHERE campaign_type = ? ORDER BY name, id');
     $list->execute([$filterType]);
@@ -96,7 +108,7 @@ settings_alert($error);
         <div class="co-card">
             <div class="co-card-header flex-wrap gap-2">
                 <h2 class="h6 fw-bold mb-0">Saved Templates (<?= count($templates) ?>)</h2>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
                     <form method="get" class="d-flex gap-1">
                         <select name="type" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Filter by campaign category">
                             <option value="">All Categories</option>
@@ -122,7 +134,7 @@ settings_alert($error);
                             <span class="co-badge <?= $row['active'] ? 'co-badge-success' : 'co-badge-neutral' ?>"><?= $row['active'] ? 'Active' : 'Inactive' ?></span>
                             <form method="post" class="m-0">
                                 <?php csrf_field(); ?>
-                                <input type="hidden" name="action" value="toggle">
+                                <input type="hidden" name="action" value="<?= $row['active'] ? 'disable' : 'enable' ?>">
                                 <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
                                 <button type="submit" class="btn btn-sm btn-outline-secondary"><?= $row['active'] ? 'Disable' : 'Enable' ?></button>
                             </form>
@@ -152,7 +164,16 @@ settings_alert($error);
                     <div class="col-12">
                         <label class="form-label small fw-semibold" for="instructions">Script &amp; Storyboard Instructions *</label>
                         <textarea class="form-control" id="instructions" name="instructions" rows="8" maxlength="12000" required placeholder="Define hook style, scene pacing (Hook -> Product -> CTA), tone, and structured storyboard output rules..."><?= e($template['instructions']) ?></textarea>
-                        <div class="form-text">Used to guide future AI script and scene-wise storyboard generation.</div>
+                        <div class="form-text">Write reusable instructions. Studio replaces placeholders with the selected campaign details when generating.</div>
+                        <details class="mt-2">
+                            <summary class="co-settings-summary small fw-semibold">Available Placeholders</summary>
+                            <dl class="small mb-0">
+                                <?php foreach (script_placeholders() as $placeholder => $description): ?>
+                                    <dt><code>{{<?= e($placeholder) ?>}}</code></dt>
+                                    <dd><?= e($description) ?></dd>
+                                <?php endforeach; ?>
+                            </dl>
+                        </details>
                     </div>
                     <?php settings_active((bool) $template['active'], 'Enable Template'); ?>
                     <div class="col-12 d-flex flex-wrap gap-2">

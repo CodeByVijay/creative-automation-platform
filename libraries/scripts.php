@@ -1,65 +1,37 @@
 <?php
-/**
- * CreativeOps Studio — Script Library
- *
- * Phase 1: Reusable video scripts and storyboards library UI.
- */
-$pageTitle = 'Script Library';
-$pageSubtitle = 'Reusable video scripts and scene storyboards';
+require_once __DIR__ . '/../includes/settings.php';
+$admin = require_admin();
+$db = main_database();
+$query = $db->prepare('SELECT d.id,d.title,d.approved,d.updated_at,v.id AS version_id,v.created_at
+    FROM script_drafts d JOIN script_versions v ON v.draft_id=d.id
+    WHERE d.admin_id=? ORDER BY d.updated_at DESC,d.id DESC,v.id DESC');
+$query->execute([$admin['id']]);
+$drafts = [];
+foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    $drafts[$row['id']][] = $row;
+}
+$pageTitle = 'Script History';
 $activePage = 'lib_scripts';
 include __DIR__ . '/../includes/header.php';
 ?>
-
-<div class="d-flex justify-content-end mb-3">
-    <a class="btn btn-outline-secondary" href="<?= e(app_url('settings/prompt_templates.php')) ?>">Manage Prompt Templates</a>
-</div>
-<div class="co-card mb-4">
-    <div class="co-card-body">
-        <div class="row g-2 align-items-center">
-            <div class="col-12 col-md-5">
-                <div class="input-group">
-                    <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                    <input type="search" class="form-control" placeholder="Search script title or audience...">
-                </div>
-            </div>
-            <div class="col-6 col-md-3">
-                <select class="form-select" aria-label="Filter by objective">
-                    <option value="">All Objectives</option>
-                    <option value="product_promotion">Product Promotion</option>
-                    <option value="customer_acquisition">Customer Acquisition</option>
-                    <option value="partner_recruitment">Partner Recruitment</option>
-                    <option value="brand_awareness">Brand Awareness</option>
-                </select>
-            </div>
-            <div class="col-6 col-md-2">
-                <select class="form-select" aria-label="Filter by language">
-                    <option value="">All Languages</option>
-                    <option value="en">English</option>
-                    <option value="hi">Hindi</option>
-                </select>
-            </div>
-            <div class="col-12 col-md-2 text-md-end">
-                <a href="<?= e(app_url('videos/create.php')) ?>" class="btn btn-primary co-btn-primary w-100">
-                    <i class="bi bi-plus-lg me-1"></i>New Script
-                </a>
-            </div>
+<a class="btn btn-primary mb-3" href="<?= e(app_url('videos/create.php')) ?>">New Campaign</a>
+<?php if (!$drafts): ?>
+    <?php render_empty_state('bi-file-text', 'No saved scripts', 'Save or approve a script in the video wizard to keep it here.'); ?>
+<?php endif; ?>
+<?php foreach ($drafts as $id => $versions): $latest = $versions[0]; ?>
+    <article class="co-card mb-3">
+        <div class="co-card-header flex-wrap gap-2">
+            <h2 class="h6 mb-0 text-break"><?= e($latest['title']) ?> · <?= $latest['approved'] ? 'Approved' : 'Draft' ?></h2>
+            <a class="btn btn-outline-primary" href="<?= e(app_url('videos/create.php?draft=' . $id)) ?>">Reopen</a>
         </div>
-    </div>
-</div>
-
-<div class="co-card">
-    <div class="co-card-header">
-        <h2 class="h6 fw-bold mb-0">Saved Scripts &amp; Storyboards (0)</h2>
-    </div>
-    <div class="co-card-body">
-        <?php render_empty_state(
-            'bi-file-earmark-text',
-            'No saved scripts yet',
-            'Scripts generated or written in the Video Creation Studio can be saved here for quick reuse and duplication.',
-            'Create in Studio',
-            app_url('videos/create.php')
-        ); ?>
-    </div>
-</div>
-
+        <details class="co-card-body">
+            <summary class="co-settings-summary">Version History (<?= count($versions) ?>)</summary>
+            <?php foreach ($versions as $index => $version): ?>
+                <a class="btn btn-outline-secondary mb-1" href="<?= e(app_url('videos/create.php?draft=' . $id . '&version=' . $version['version_id'])) ?>">
+                    Version <?= count($versions) - $index ?> · <?= e($version['created_at']) ?> UTC
+                </a>
+            <?php endforeach; ?>
+        </details>
+    </article>
+<?php endforeach; ?>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

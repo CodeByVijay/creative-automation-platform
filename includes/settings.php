@@ -129,9 +129,14 @@ function public_ip(string $ip): bool
 
 function public_https_url(string $url, string $label): string
 {
-    if ($url === '') {
-        return '';
+    if ($url !== '') {
+        public_https_destination($url, $label);
     }
+    return $url;
+}
+
+function public_https_destination(string $url, string $label): array
+{
     $parts = parse_url($url);
     $host = strtolower($parts['host'] ?? '');
     if (!filter_var($url, FILTER_VALIDATE_URL) || preg_match('~[\\\\\x00-\x20\x7f]~', $url)
@@ -143,8 +148,6 @@ function public_https_url(string $url, string $label): string
         throw new InvalidArgumentException($label . ' needs a public HTTPS hostname and may include a path. Enter credentials in the credential fields.');
     }
 
-    // Save-time validation. Future adapters must repeat this at connection time, pin a
-    // verified address while retaining TLS hostname checks, disable redirects and bypass proxies.
     $records = @dns_get_record($host . '.', DNS_A | DNS_AAAA);
     $addresses = [];
     foreach ($records ?: [] as $record) {
@@ -159,7 +162,13 @@ function public_https_url(string $url, string $label): string
     if (!$addresses) {
         throw new InvalidArgumentException($label . ' could not be resolved.');
     }
-    return $url;
+    return ['host' => $host, 'addresses' => array_values(array_unique($addresses))];
+}
+
+function valid_provider_path(string $path): bool
+{
+    return $path === '' || (preg_match('~\A/(?:[A-Za-z0-9._\~-]+(?:/[A-Za-z0-9._\~-]+)*/?)?\z~', $path)
+        && !array_intersect(['.', '..'], explode('/', $path)));
 }
 
 function settings_error(Throwable $error): string
@@ -193,6 +202,29 @@ function campaign_types(): array
     ];
 }
 
+function campaign_languages(): array
+{
+    return [
+        'en' => 'English', 'hi' => 'Hindi', 'hinglish' => 'Hinglish',
+        'ta' => 'Tamil', 'te' => 'Telugu', 'mr' => 'Marathi',
+    ];
+}
+
+function script_placeholders(): array
+{
+    return [
+        'business_name' => 'Saved business name', 'campaign_objective' => 'Campaign goal',
+        'target_audience' => 'Intended audience', 'products' => 'Selected catalog products',
+        'language' => 'Script language', 'duration' => 'Video length in seconds',
+        'benefits' => 'Key benefits from the brief', 'call_to_action' => 'Campaign call to action',
+    ];
+}
+
+function chat_token_limit_parameters(): array
+{
+    return ['max_tokens' => 'max_tokens', 'max_completion_tokens' => 'max_completion_tokens'];
+}
+
 function subtitle_styles(): array
 {
     return ['modern_bold' => 'Modern Bold', 'pill_highlight' => 'High-Contrast Pill', 'minimal' => 'Minimal Clean'];
@@ -201,6 +233,11 @@ function subtitle_styles(): array
 function aspect_ratios(): array
 {
     return ['9:16' => '9:16 Vertical', '1:1' => '1:1 Square', '16:9' => '16:9 Landscape'];
+}
+
+function render_schedules(): array
+{
+    return ['nighttime' => 'Nighttime', 'anytime' => 'Anytime', 'manual' => 'Manual only'];
 }
 
 function settings_input(string $name, string $label, $value, string $type = 'text', string $attributes = '', string $help = ''): void

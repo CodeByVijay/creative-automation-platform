@@ -1,5 +1,30 @@
 # Agent Handover
 
+## Local readiness and Phase 3.1 follow-up
+
+- The loopback portal is `https://127.0.0.1:8463/`. Dedicated Apache PHP 8.5.4 serves Studio and connects to MySQL 8.4.13 on the private socket at `/var/tmp/creativeops-studio-db-1000/mysql.sock`. The shared Apache PHP 7.3 configuration was left alone. Start the dedicated services with `~/creativeops-storage/start-local.sh` after reboot. Application secrets, HTTPS material and sessions are in the owner-only storage directory.
+- Fresh schema includes script drafts, immutable saved versions, and usage records. Apply `database/upgrade_3_1_history.sql` after the Phase 3.1 configuration migration for an existing database.
+- Save Draft and Approve Script persist versions. Script History reopens them across sessions. Generated scenes support individually confirmed replacement. API Usage shows measured token-based cost and reservations. Missing prices block generation, and budgets are checked before a paid request. Estimates are not provider invoices. Failed or unmetered calls retain their reservations.
+- The local browser verified real authentication, draft persistence, approval, and reopening an earlier version. Synthetic checks verified usage reconciliation, daily and monthly budget blocking, and single-scene response validation. Live generation awaits operator configuration and initiation.
+
+## Phase 3.1 Script and Storyboard Generation
+
+- Apply [database/upgrade_3_1.sql](../database/upgrade_3_1.sql) to an existing Studio database before using this version. Review the existing Auvryn or compatible provider in **API Configuration**, select the editable preset, and save the provider protocol and credentials. The upgrade preserves existing settings, and script providers need deliberate opt-in to the new protocol. A fresh schema includes the inactive chat preset.
+- **Test Connection** queries the saved model list over HTTPS and compares Studio model IDs. It never performs generation. The wizard asks separately for each generation or regeneration and consumes a one-time token before sending the request. A provider without model discovery can validate the model when it accepts the authorized generation.
+- The generation endpoint uses `integrations/openai_chat.php` for secure HTTPS and `includes/script_generation.php` for campaign data and response validation. Prompts come from the active matching template, with documented placeholders. Selectively read catalog data through its existing scoped account and use the current brand and campaign settings.
+- The initial Phase 3.1 verification used an in-page draft. The local-readiness follow-up added script persistence and API usage records. Full video projects, voice synthesis, media downloads and rendering are later work. For production enablement, verify the provider's account-specific base URL, API key, model ID and discovery support with an authorized account.
+- Verification used disposable MySQL, isolated Chromium and a cURL fixture. See [Development Progress](DEVELOPMENT_PROGRESS.md) for coverage and [Database Architecture](DATABASE.md) for the migration.
+
+## Phase 2.2 Admin Workflows
+
+The interrupted preset, catalog and prompt UI was completed in the existing workspace. The first local commit already contained the interrupted code. Use `git diff` against that baseline for the continuation changes.
+
+- **API Configuration** supports editable Auvryn Claude, Sarvam AI, Pixabay and custom presets on add and edit. Existing saved values load first. Review the Auvryn account's expected gateway before entering a key. Provider enablement is a saved setting, and live connection tests belong to the provider adapters.
+- **Product Source** keeps an encrypted connection draft in the administrator's PHP session for up to ten minutes. Mapping and reads use MySQL objects with direct SELECT grants. Use explicitly approved views or tables. Replace legacy database-wide grants with scoped grants before using those connections with Phase 2.2.
+- **Prompt Templates** supports creation, editing, category filtering, enabling and disabling. The video wizard loads active instructions by campaign category. Saved general settings drive the initial media tab and render preference displays. Usage enforcement, media downloads and queue execution require their later modules.
+- Phase 2.2 passed functional batches and 216 responsive views on isolated MySQL and headless Chromium. The local Apache vhost serves PHP 7.3 and ignores `.htaccess`. Owner-only access now covers the local Git directory, and HTTP checks returned 403 for restricted files on both Apache configurations. The PHP 7.3 driver rejected default MySQL 8.4 authentication. PHP 8.3 and 8.5 connected successfully. Use an actively supported PHP runtime and current MySQL authentication for hosting.
+- The two abandoned test services on ports 8099 and 33071 were stopped. The existing Playwright installation in `/tmp/co-ui-test` was reused with temporary fixtures. See [Development Progress](DEVELOPMENT_PROGRESS.md) for results.
+
 ## Phase 2.1 Backend Foundation
 
 The workspace now uses administrator sign-in. [README](../README.md) covers first-time setup. [Database Architecture](DATABASE.md) explains schema import, grants, private configuration, credential handling and sensitive-path checks.
@@ -18,4 +43,4 @@ See [Development Progress](DEVELOPMENT_PROGRESS.md) for the versions and execute
 
 ## Next Phase
 
-Start with a provider-specific adapter and a safe outbound HTTP path. Revalidate DNS when connecting, vet all returned addresses, pin a public address while preserving TLS hostname checks, and disable redirects and proxies. Never send credentials during settings validation. Work from the persisted provider, model, voice, prompt and budget configuration. Add measured usage, persisted video and media, and rendering tables only when their modules are implemented. The logo is configured by URL and media preference records can be read by future media workers.
+Use the generated script and scene narration for the next workflow when its requirements are approved. Reuse the outbound HTTPS protections for future adapters. Add usage accounting and persisted project, media and rendering tables as their modules are implemented.

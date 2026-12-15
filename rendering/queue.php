@@ -1,14 +1,24 @@
 <?php
-/**
- * CreativeOps Studio — Render Queue
- *
- * Phase 1: Queue status tabs and resource-safe shared hosting notice.
- */
+require_once __DIR__ . '/../includes/settings.php';
+require_admin();
+$defaults = app_settings(main_database());
 $pageTitle = 'Render Queue';
-$pageSubtitle = 'Sequential video rendering & scheduled batch queue';
+$pageSubtitle = 'Video rendering and scheduled jobs';
 $activePage = 'render_queue';
 include __DIR__ . '/../includes/header.php';
 ?>
+
+<div class="alert alert-light border d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+    <div>
+        <strong>Render Preferences</strong>
+        <span class="ms-1"><?= e(render_schedules()[$defaults['render_schedule']]) ?></span>
+        <?php if ($defaults['render_schedule'] === 'nighttime'): ?>
+            <span><?= e($defaults['render_start'] . '–' . $defaults['render_end'] . ' ' . $defaults['timezone']) ?></span>
+        <?php endif; ?>
+        <span class="ms-1">&middot; Up to <?= (int) $defaults['simultaneous_renders'] ?> simultaneous jobs</span>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="<?= e(app_url('settings/general.php')) ?>">Edit Preferences</a>
+</div>
 
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-4 col-lg">

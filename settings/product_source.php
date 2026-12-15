@@ -31,14 +31,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if ($action === 'disconnect') {
             $db->beginTransaction();
-            $lock = $db->prepare('SELECT * FROM product_source_config WHERE id = 1 FOR UPDATE');
+            $lock = $db->prepare('SELECT active FROM product_source_config WHERE id = 1 FOR UPDATE');
             $lock->execute();
-            $previous = $lock->fetch(PDO::FETCH_ASSOC) ?: [];
-            if (!empty($previous['active'])) {
+            if ($lock->fetchColumn()) {
                 $db->prepare('UPDATE product_source_config SET active = 0 WHERE id = 1')->execute();
                 audit_change($db, (int) $admin['id'], 'disconnected', 'product_source', 1, ['active']);
             }
             $db->commit();
+            unset($_SESSION['product_source_draft']);
             flash_success('Product source disconnected.');
             redirect_to('settings/product_source.php');
         }
@@ -48,90 +48,103 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $form['db_name'] = setting_text('db_name', 'Database name', 64);
         $form['db_username'] = setting_text('db_username', 'Database username', 128);
         $form['source_name'] = setting_text('source_name', 'Approved catalog table or view', 64, $action !== 'inspect');
-        $form['image_base_url'] = public_https_url(setting_text('image_base_url', 'Product image base URL', 512, false), 'Product image base URL');
-        $form['website_url'] = public_https_url(setting_text('website_url', 'Business website URL', 512, false), 'Business website URL');
+        $form['image_base_url'] = setting_text('image_base_url', 'Product image base URL', 512, false);
+        $form['website_url'] = setting_text('website_url', 'Business website URL', 512, false);
 
+        $mapping = [];
+        foreach ($fields as $key => $label) {
+            $column = setting_text('field_' . $key, $label . ' column', 64, false);
+            if ($column !== '') {
+                if (!product_identifier($column)) {
+                    throw new InvalidArgumentException('Enter a valid column name for ' . $label . '.');
+                }
+                $mapping[$key] = $column;
+            }
+        }
         $password = post_value('db_password');
         if (strlen($password) > 1024 || strpos($password, "\0") !== false) {
             throw new InvalidArgumentException('Enter a valid database password.');
         }
-
-        $connectionKeys = array_flip(['db_host', 'db_port', 'db_name', 'db_username']);
-        $savedPassword = $source['db_password'] ?? '';
-        if ($password === '' && (!$savedPassword || changed_fields($source, array_intersect_key($form, $connectionKeys)))) {
+        $connection = array_intersect_key($form, array_flip(['db_host', 'db_port', 'db_name', 'db_username']));
+        $draft = $_SESSION['product_source_draft'] ?? [];
+        $matchesDraft = ($draft['expires'] ?? 0) > time() && $draft['connection'] === $connection;
+        $usesSavedPassword = false;
+        if ($password !== '') {
+            $effectivePassword = encrypted_setting($password, 'product-password');
+        } elseif ($matchesDraft) {
+            $effectivePassword = $draft['password'];
+        } elseif (!empty($source['db_password']) && !changed_fields($source, $connection)) {
+            $effectivePassword = $source['db_password'];
+            $usesSavedPassword = true;
+        } else {
             throw new InvalidArgumentException('Enter the password for this product database account.');
         }
-        $effectivePassword = $password !== '' ? encrypted_setting($password, 'product-password') : $savedPassword;
+
+        try {
+            $productDb = connect_product_database($form + ['db_password' => $effectivePassword]);
+            $availableTables = product_catalog_sources($productDb, $form['db_name']);
+        } catch (PDOException $exception) {
+            throw new InvalidArgumentException('Could not connect to the catalog. Check the host, port, database, username and password.');
+        }
+        if (!$availableTables) {
+            throw new InvalidArgumentException('The account needs a direct SELECT grant on an approved table or view.');
+        }
+        if (!$usesSavedPassword) {
+            $_SESSION['product_source_draft'] = [
+                'connection' => $connection, 'password' => $effectivePassword, 'expires' => time() + 600,
+            ];
+        }
+        if ($action === 'inspect' && $form['source_name'] === '' && count($availableTables) === 1) {
+            $form['source_name'] = $availableTables[0];
+        }
+        if ($form['source_name'] !== '') {
+            if (!in_array($form['source_name'], $availableTables, true)) {
+                throw new InvalidArgumentException('Select an approved table or view from the catalog list.');
+            }
+            $availableColumns = product_catalog_columns($productDb, $form['db_name'], $form['source_name']);
+        }
 
         if ($action === 'inspect') {
-            $tempConfig = array_merge($form, ['db_password' => $effectivePassword]);
-            try {
-                $productDb = connect_product_database($tempConfig);
-                $tblStmt = $productDb->prepare('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME');
-                $tblStmt->execute([$form['db_name']]);
-                $availableTables = $tblStmt->fetchAll(PDO::FETCH_COLUMN);
-                if ($form['source_name'] !== '' && product_identifier($form['source_name'])) {
-                    $colStmt = $productDb->prepare('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION');
-                    $colStmt->execute([$form['db_name'], $form['source_name']]);
-                    $availableColumns = $colStmt->fetchAll(PDO::FETCH_COLUMN);
-                }
-                $inspectMessage = 'Connected in read-only mode. Found ' . count($availableTables) . ' permitted table(s)/view(s).';
-            } catch (Throwable $e) {
-                throw new InvalidArgumentException('Could not connect to inspect metadata. Check host, port, database, username, password, and SELECT grants.');
-            }
+            $inspectMessage = $availableColumns ? 'Catalog columns loaded. Map Product ID and Product Name below.'
+                : 'Catalog connection verified. Select a table or view, then load its columns.';
         } else {
-            if (!product_identifier($form['source_name'])) {
-                throw new InvalidArgumentException('Enter the exact name of the approved catalog table or view.');
-            }
-            $newMapping = [];
-            foreach ($fields as $key => $label) {
-                $column = setting_text('field_' . $key, $label . ' column', 64, in_array($key, ['id', 'name'], true));
-                if ($column !== '') {
-                    if (!product_identifier($column)) {
-                        throw new InvalidArgumentException('Enter a valid column name for ' . $label . '.');
-                    }
-                    $newMapping[$key] = $column;
-                }
-            }
-            $mapping = $newMapping;
-            $values = [
-                'db_host' => $form['db_host'],
-                'db_port' => $form['db_port'],
-                'db_name' => $form['db_name'],
-                'db_username' => $form['db_username'],
+            $form['image_base_url'] = public_https_url($form['image_base_url'], 'Product image base URL');
+            $form['website_url'] = public_https_url($form['website_url'], 'Business website URL');
+            $values = $form + [
                 'db_password' => $effectivePassword,
-                'source_name' => $form['source_name'],
                 'field_mapping' => json_encode($mapping, JSON_THROW_ON_ERROR),
-                'image_base_url' => $form['image_base_url'],
-                'website_url' => $form['website_url'],
                 'active' => 1,
             ];
-
             try {
-                $productDb = connect_product_database($values);
                 $verify = $productDb->prepare(product_select($productDb, $values) . ' LIMIT 0');
                 $verify->execute();
-            } catch (Throwable $exception) {
-                throw new InvalidArgumentException('The catalog connection could not be verified. Check the connection details, table/view name, and SELECT permissions.');
+            } catch (PDOException $exception) {
+                throw new InvalidArgumentException('Unable to read the mapped columns. Check the catalog column grants.');
             }
 
             $db->beginTransaction();
             $lock = $db->prepare('SELECT * FROM product_source_config WHERE id = 1 FOR UPDATE');
             $lock->execute();
             $previous = $lock->fetch(PDO::FETCH_ASSOC) ?: [];
+            if ($usesSavedPassword && ($previous['db_password'] ?? '') !== $effectivePassword) {
+                throw new InvalidArgumentException('The saved source changed. Reload and review it before saving.');
+            }
             $changed = changed_fields($previous, $values);
             if ($changed) {
                 if ($previous) {
-                    $save = $db->prepare('UPDATE product_source_config SET db_host = ?, db_port = ?, db_name = ?, db_username = ?,
-                        db_password = ?, source_name = ?, field_mapping = ?, image_base_url = ?, website_url = ?, active = ? WHERE id = 1');
+                    $save = $db->prepare('UPDATE product_source_config SET db_host = :db_host, db_port = :db_port, db_name = :db_name,
+                        db_username = :db_username, db_password = :db_password, source_name = :source_name, field_mapping = :field_mapping,
+                        image_base_url = :image_base_url, website_url = :website_url, active = :active WHERE id = 1');
                 } else {
                     $save = $db->prepare('INSERT INTO product_source_config (id, db_host, db_port, db_name, db_username,
-                        db_password, source_name, field_mapping, image_base_url, website_url, active) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                        db_password, source_name, field_mapping, image_base_url, website_url, active) VALUES
+                        (1, :db_host, :db_port, :db_name, :db_username, :db_password, :source_name, :field_mapping, :image_base_url, :website_url, :active)');
                 }
-                $save->execute(array_values($values));
+                $save->execute($values);
                 audit_change($db, (int) $admin['id'], $previous ? 'updated' : 'created', 'product_source', 1, $changed);
             }
             $db->commit();
+            unset($_SESSION['product_source_draft']);
             flash_success('Product source verified and saved.');
             redirect_to('settings/product_source.php');
         }
@@ -141,22 +154,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $error = settings_error($exception);
     }
-} elseif (!empty($source['db_host'])) {
-    try {
-        $productDb = connect_product_database($source);
-        $tblStmt = $productDb->prepare('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME');
-        $tblStmt->execute([$source['db_name']]);
-        $availableTables = $tblStmt->fetchAll(PDO::FETCH_COLUMN);
-        if (!empty($source['source_name']) && product_identifier($source['source_name'])) {
-            $colStmt = $productDb->prepare('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION');
-            $colStmt->execute([$source['db_name'], $source['source_name']]);
-            $availableColumns = $colStmt->fetchAll(PDO::FETCH_COLUMN);
+} else {
+    unset($_SESSION['product_source_draft']);
+    if (!empty($source['active'])) {
+        try {
+            $productDb = connect_product_database($source);
+            $availableTables = product_catalog_sources($productDb, $source['db_name']);
+            if (in_array($source['source_name'], $availableTables, true)) {
+                $availableColumns = product_catalog_columns($productDb, $source['db_name'], $source['source_name']);
+            }
+            $previewRows = product_catalog($source, 5, $productDb);
+        } catch (InvalidArgumentException $exception) {
+            $catalogStatusError = $exception->getMessage();
+        } catch (Throwable $exception) {
+            $catalogStatusError = 'The product database is currently unavailable. Check the saved connection details.';
         }
-        if (!empty($source['active'])) {
-            $previewRows = product_catalog($source, 5);
-        }
-    } catch (Throwable $e) {
-        $catalogStatusError = 'The configured product database is currently unavailable. Studio authentication and other settings remain operational.';
     }
 }
 
@@ -182,7 +194,7 @@ if ($catalogStatusError !== ''): ?>
                 <h2 class="h6 fw-bold mb-0">1. Database Connection (Read-Only)</h2>
                 <small class="text-muted">Use a dedicated MySQL account with SELECT permission only on your approved product catalog.</small>
             </div>
-            <span class="co-badge <?= !empty($source['active']) ? 'co-badge-success' : 'co-badge-neutral' ?>"><?= !empty($source['active']) ? 'Connected' : 'Disconnected' ?></span>
+            <span class="co-badge <?= !empty($source['active']) ? 'co-badge-success' : 'co-badge-neutral' ?>"><?= $catalogStatusError !== '' ? 'Unavailable' : (!empty($source['active']) ? 'Enabled' : 'Disconnected') ?></span>
         </div>
         <div class="co-card-body row g-3">
             <?php
@@ -190,8 +202,9 @@ if ($catalogStatusError !== ''): ?>
             settings_input('db_port', 'Database Port *', $form['db_port'], 'number', 'min="1" max="65535" required');
             settings_input('db_name', 'Database Name *', $form['db_name'], 'text', 'maxlength="64" required placeholder="ecommerce_catalog"');
             settings_input('db_username', 'Read-Only Username *', $form['db_username'], 'text', 'maxlength="128" required placeholder="catalog_ro"');
-            settings_input('db_password', 'Database Password' . ($source ? '' : ' *'), '', 'password', 'maxlength="1024" autocomplete="new-password" placeholder="Enter read-only password"',
-                $source ? '•••••••• Saved encrypted. Re-enter only if changing connection details.' : 'Stored encrypted; never exposed in HTML or logs.');
+            settings_input('db_password', 'Database Password', '', 'password', 'maxlength="1024" autocomplete="new-password" placeholder="Enter read-only password"',
+                isset($_SESSION['product_source_draft']) ? 'Password available for this setup session. Leave blank to continue.' :
+                    ($source ? '•••••••• Saved. Re-enter if changing connection details.' : 'Enter the password for the read-only account.'));
             settings_input('image_base_url', 'Product Image Base URL (Optional)', $form['image_base_url'], 'url', 'maxlength="512" placeholder="https://cdn.example.com/products/"', 'Prepended to relative product image paths.');
             settings_input('website_url', 'Business Website URL (Optional)', $form['website_url'], 'url', 'maxlength="512" placeholder="https://example.com"');
             ?>
@@ -208,7 +221,7 @@ if ($catalogStatusError !== ''): ?>
         <div class="co-card-header">
             <div>
                 <h2 class="h6 fw-bold mb-0">2. Product Table or Approved View</h2>
-                <small class="text-muted">Select an approved catalog view or table. Customer, order, and payment tables must never be exposed.</small>
+                <small class="text-muted">Use a table or view granted to this account for catalog access.</small>
             </div>
         </div>
         <div class="co-card-body row g-3">
@@ -221,10 +234,15 @@ if ($catalogStatusError !== ''): ?>
                             <option value="<?= e($tbl) ?>"<?= selected_option($form['source_name'], $tbl) ?>><?= e($tbl) ?></option>
                         <?php endforeach; ?>
                     </select>
-                    <div class="form-text">Populated from permitted database metadata. Click "Load Tables &amp; Columns" after changing to refresh columns.</div>
+                    <div class="form-text">After choosing a different source, load its columns before mapping.</div>
                 </div>
             <?php else: ?>
                 <?php settings_input('source_name', 'Approved Catalog Table or View *', $form['source_name'], 'text', 'maxlength="64" required placeholder="v_public_products"', 'Click "Load Tables &amp; Columns" above to select from database metadata, or enter the exact name.'); ?>
+            <?php endif; ?>
+            <?php if ($availableTables): ?>
+                <div class="col-12">
+                    <button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="inspect" formnovalidate>Load Columns</button>
+                </div>
             <?php endif; ?>
         </div>
     </div>
@@ -257,6 +275,7 @@ if ($catalogStatusError !== ''): ?>
             endforeach; ?>
             <div class="col-12 d-flex flex-wrap gap-2 pt-2">
                 <button type="submit" name="action" value="save" class="btn btn-primary co-btn-primary"><i class="bi bi-check2 me-1"></i>Verify and Save</button>
+                <a class="btn btn-outline-secondary" href="<?= e(app_url('settings/product_source.php')) ?>">Cancel</a>
                 <?php if (!empty($source['active'])): ?>
                     <button class="btn btn-outline-secondary" name="action" value="disconnect" type="submit" formnovalidate>Disconnect</button>
                 <?php endif; ?>

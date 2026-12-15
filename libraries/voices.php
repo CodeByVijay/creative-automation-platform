@@ -3,7 +3,7 @@ require_once __DIR__ . '/../includes/settings.php';
 $admin = require_admin();
 $db = main_database();
 $providers = available_providers($db, 'tts');
-$id = record_id();
+$id = $_SERVER['REQUEST_METHOD'] === 'POST' ? 0 : record_id();
 $error = '';
 $genders = ['neutral' => 'Neutral', 'female' => 'Female', 'male' => 'Male'];
 $formats = ['' => 'Unspecified', 'wav' => 'WAV', 'mp3' => 'MP3', 'ogg' => 'OGG', 'pcm' => 'PCM'];
@@ -11,6 +11,7 @@ $config = ['provider_id' => '', 'name' => '', 'model_code' => '', 'voice_code' =
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
+    $id = record_id();
     try {
         $values = [
             'provider_id' => (int) setting_choice('provider_id', 'provider', $providers),

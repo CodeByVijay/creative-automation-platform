@@ -22,3 +22,5 @@
 - Keep provider name, service, API URL and key visible when applicable. Group endpoint paths, headers, request behavior and optional cost controls under Advanced Settings.
 - Show whether a credential is stored with a generic mask. Leave sensitive inputs blank during editing. Keep the save and logout controls at least 44px tall on mobile.
 - Use inline validation feedback and saved-change notifications. Keep model, voice, brand, product and prompt forms in their existing library or administration context.
+- Show catalog connection, approved source, column mapping, and saved preview in workflow order. Preserve the connection during mapping without refilling the password field.
+- Presets populate editable common fields and compatible technical defaults. Keep security-sensitive input fields blank on validation errors.

@@ -11,8 +11,24 @@ CreativeOps Studio is a private Core PHP workspace for AI-assisted marketing vid
 - Campaign template types cover customer acquisition, partner recruitment, product promotion, brand awareness, problem and solution, festival campaigns and custom campaigns. Store writing instructions in the editable template records.
 - The product account is SELECT-only and scoped to the approved product source. The Studio continues to work while that source is unavailable.
 
+## Phase 2.2 Admin Workflows
+
+- Use editable Auvryn Claude, Sarvam AI, Pixabay and custom provider presets. The Auvryn preset uses the published gateway origin and Messages path. Verify the account-supplied URL before entering credentials. [Auvryn gateway documentation](https://www.auvryn.online/) · [Sarvam text-to-speech REST API](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api) · [Pixabay API documentation](https://pixabay.com/api/docs/)
+- Show stock video paths only for stock providers, and authentication names only for header or query authentication. Provide model and voice settings separately. Provider status reflects saved configuration and enabled state.
+- Guide administrators through catalog connection, approved source, column mapping and a read-only preview. List objects based on direct, scoped SELECT grants.
+- Create, edit, enable, disable and filter prompt templates. The video wizard offers active templates for its selected campaign and previews their instructions alongside manual script writing.
+- Consume available configuration in the workspace now. Apply saved video defaults, branding, model and voice choices, product source, preferred media tab, budget display and render preference display. Provider transactions, API cost tracking and rendering are later phases.
+
+## Phase 3.1 Script and Storyboard Generation
+
+- Load the configured script provider, endpoint, authentication, timeout, model and token parameters before generating. The editable Auvryn preset uses the supplied gateway URL `https://auvryn.online/api/v1`, `/chat/completions` and Bearer authentication. The adapter also accepts compatible providers. [OpenAI chat completion protocol](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+- Require administrator sign-in, CSRF and explicit confirmation for generation. Each approval token can be used once. The connection test reads the provider model list using GET. Studio validates the selected model through that list when supported. If the list is unavailable because the provider lacks discovery, the explicitly authorized generation request lets the provider validate the model. [OpenAI models list protocol](https://developers.openai.com/api/reference/resources/models/methods/list)
+- Check HTTPS and all returned IPs on every request, pin a public address with TLS hostname verification, disable redirects and proxies, and cap time and response size. Return sanitized failure messages to the wizard. [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
+- Generate an editable voiceover and timed scenes. The administrator controls the campaign type, objective, audience, language, tone, duration, optional catalog products, key message, benefits, call to action and additional instructions. Hindi, English and natural Hinglish are available. The duration and call to action initially come from saved defaults.
+- Optional active templates must match the campaign category. Use `{{business_name}}`, `{{campaign_objective}}`, `{{target_audience}}`, `{{products}}`, `{{language}}`, `{{duration}}`, `{{benefits}}` and `{{call_to_action}}` in template instructions. Studio substitutes the campaign values before the request. The template editor lists every placeholder.
+
 ## Later Phases
 
-- Add small provider-specific adapters as protocols require. When sending future HTTP requests, resolve and validate every A and AAAA address, pin a vetted public address for each request with TLS verification of the original hostname, and disable redirects and proxy use. Apply the same checks to any retrieved media URLs. The current foundation validates saved HTTPS configuration and performs no provider HTTP requests. [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
-- Implement AI script and storyboard generation, voice synthesis, authorized stock downloads, private media storage operations, persisted video projects and budget enforcement.
+- Reuse the same DNS, public-address and TLS protections for future provider and media adapters. [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
+- Implement voice synthesis, authorized stock downloads, private media storage and persisted video projects.
 - Implement FFmpeg queue workers, cleanup and scheduled rendering appropriate for cPanel hosting with approximately 1 GB RAM and 1 CPU. Poster Studio, standalone Caption Studio and social publishing are outside Phase 2.1.

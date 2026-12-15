@@ -1,6 +1,38 @@
 # Development Progress
 
-**Current phase** Phase 2.1 Backend Foundation, completed 15 December 2026.
+**Current phase** Phase 3.1 AI Script and Storyboard Generation, completed 15 December 2026.
+
+## Phase 3.1 local readiness follow-up
+
+- Provisioned a dedicated loopback HTTPS Apache instance, PHP 8.5.4, MySQL 8.4.13, private storage, and a local administrator through the secure CLI. Verified actual login, logout, dashboard, draft save, refresh, approval, historical version opening and reopening after login.
+- Added individual scene regeneration, versioned draft storage, API usage history and pre-request budget reservations. Tested synthetic usage reconciliation, daily and monthly budget blocking and single-scene response validation. The live Auvryn request was left to the administrator.
+- Chromium passed 27 local page checks across the nine required widths. PHP 8.5 lint passed for 35 files. The PHP 7.3 shared Apache configuration was untouched.
+
+## Phase 3.1
+
+- Added the OpenAI-compatible chat adapter, Auvryn preset, editable protocol paths and model parameters, read-only connection test, and authenticated generation endpoint. Confirming generation consumes a one-time token. The adapter revalidates DNS, pins a vetted address, verifies TLS and disables redirects and proxies.
+- Extended the video campaign brief and connected its active prompt template, configured model, saved branding and optional read-only catalog selections. Generated copy and timed scenes remain editable in the current wizard draft.
+- Tested fresh schema import and a Phase 2.2 upgrade on disposable MySQL 8.4.13. Reran the upgrade and confirmed it retained the existing model and preserved inactive provider protocol defaults.
+- Headless Chromium with an isolated cURL fixture verified presets, encrypted credential persistence, read-only connection checks, provider and model replacement, campaign and template data, optional products, generated draft editing, confirmation cancellation and duplicate-request handling. Verified error messages for authentication, rate limiting, timeout, outage, redirect, missing and invalid models, echoed secrets, malformed responses and mismatched scene timing. Verified fallback to provider-side model validation when the GET endpoint is unsupported.
+- Passed 72 wizard and settings views across the nine required widths with no horizontal overflow, JavaScript errors, asset load failures or external browser requests. PHP lint passed for all 34 PHP files under 7.3.33, 8.3.36 and 8.5.4.
+- The unmodified adapter rejected loopback before cURL. The Apache checks returned 403 for the adapter, generation helper and upgrade SQL, and redirected unauthenticated generation access to sign-in. Live gateway compatibility and production hosting remain unverified. Verification used synthetic data. No provider generation or discovery requests went to a real provider.
+
+## Phase 2.2
+
+Completed 15 December 2026.
+
+- Reviewed the interrupted provider, product source and prompt forms, the model and voice form changes, and the existing test script. Preserved the valid UI work. Stopped only the previous Studio test MySQL and PHP processes.
+- Completed presets on add and edit, conditional inputs, validation feedback, and credential handling. Existing preset records can be opened from the add form. Credentials are kept blank after validation or on edit, and switching the configured API host requires replacing or clearing saved secrets.
+- Completed catalog connection, source selection, column mapping, save and preview. Short-lived encrypted session drafts carry a new connection password through inspection. Catalog discovery and queries use direct, scoped SELECT grants.
+- Made prompt status changes repeat-safe. Active templates are selectable by campaign in the wizard and display instructions beside manual script writing. Saved media preferences choose the initial tab, and the wizard and queue display saved render preferences.
+- Verified provider, catalog, prompt, consumption and HTTPS security flows in separate Chromium batches using disposable MySQL 8.4.13. The product test exercised two approved views, rejected a broad grant and a bad mapping, and verified isolation during an outage. The security test covered authentication, CSRF, cookies, logout, idle expiry, rate limiting, credential masking and audit records.
+- The three responsive batches passed 216 views across 320, 360, 375, 390, 430, 768, 1024, 1440 and 1920px. The run reported no overflow, browser console errors, asset failures or external page requests. PHP syntax passed for all 31 files under 7.3.33, 8.3.36 and 8.5.4.
+- Checked sensitive paths on the existing Apache vhost and isolated Apache 2.4.66 over HTTPS. Restricted the local Git directory to its owner after the existing vhost served `.git/HEAD`. Subsequent requests returned 403. PHP 8.3 and 8.5 connected with default MySQL authentication. The locally installed PHP 7.3 driver returned MySQL error 2054.
+- Phase 3.1 can begin with the outbound adapter and connection-time URL checks. Live provider testing, API usage enforcement, media workers and render workers remain pending. Production grants, credentials and hosting configuration still require operational verification.
+
+## Phase 2.1 Backend Foundation
+
+Completed 15 December 2026.
 
 ## Completed
 
@@ -19,6 +51,6 @@
 - Verified configuration persistence, credential masking and encryption, activity history, actual catalog reads and handling of an unavailable catalog. Verified HTTP 403 for schema, CLI, documentation and internal PHP files on the local vhost and the isolated HTTPS vhost.
 - Production and cPanel were untouched. Verification used synthetic data and DNS lookups for configured HTTPS URLs. No provider API requests or render jobs ran.
 
-## Pending
+## Pending after Phase 2.1
 
 Provider HTTP adapters, generation, synthesis, stock downloads and caching, private logo or media uploads, persisted projects, measured usage and budget enforcement, rendering and scheduled workers are future work. The product catalog currently displays up to 50 entries. The production PHP version, host permissions, session path and HTTPS/Apache rules require verification during deployment.

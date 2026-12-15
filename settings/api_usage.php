@@ -3,89 +3,42 @@ require_once __DIR__ . '/../includes/settings.php';
 require_admin();
 $db = main_database();
 $settings = app_settings($db);
+$now = new DateTimeImmutable('now', new DateTimeZone($settings['timezone']));
+$month = $now->modify('first day of this month')->setTime(0, 0)->setTimezone(new DateTimeZone('UTC'));
+$totals = $db->prepare("SELECT COALESCE(SUM(cost_inr),0) AS total,
+    COALESCE(SUM(CASE WHEN status='measured' THEN cost_inr ELSE 0 END),0) AS measured
+    FROM api_usage_logs WHERE created_at >= ?");
+$totals->execute([$month->format('Y-m-d H:i:s')]);
+$costs = $totals->fetch(PDO::FETCH_ASSOC);
+$query = $db->prepare('SELECT u.*, p.name AS provider, m.name AS model FROM api_usage_logs u
+    JOIN api_providers p ON p.id=u.provider_id JOIN ai_models m ON m.id=u.model_id ORDER BY u.id DESC LIMIT 100');
+$query->execute();
+$requests = $query->fetchAll(PDO::FETCH_ASSOC);
 $pageTitle = 'API Usage & Costs';
-$pageSubtitle = 'Track estimated vs. actual API expenditure and enforce budget limits';
 $activePage = 'set_usage';
 include __DIR__ . '/../includes/header.php';
 ?>
-
-<div class="alert alert-light border small mb-4 d-flex align-items-center justify-content-between flex-wrap gap-2">
-    <div><i class="bi bi-info-circle text-primary me-1"></i>Monthly API Budget <strong>&#8377;<?= e(number_format((float) $settings['monthly_budget_inr'], 2)) ?></strong></div>
-    <a class="btn btn-sm btn-outline-secondary" href="<?= e(app_url('settings/general.php')) ?>">Edit Budget</a>
+<div class="alert alert-light border d-flex flex-wrap gap-3">
+    <span>Monthly budget <strong>₹<?= e(number_format((float) $settings['monthly_budget_inr'], 2)) ?></strong></span>
+    <span>Measured <strong>₹<?= e(number_format((float) $costs['measured'], 4)) ?></strong></span>
+    <span>Counted against budget <strong>₹<?= e(number_format((float) $costs['total'], 4)) ?></strong></span>
+    <a href="<?= e(app_url('settings/general.php')) ?>">Edit Budget</a>
 </div>
-
-<div class="row g-3 mb-4">
-    <div class="col-6 col-md-3">
-        <div class="co-card co-kpi-card">
-            <div>
-                <div class="co-kpi-label">Actual Spend (Month)</div>
-                <div class="co-kpi-value">&#8377;0.00</div>
-                <div class="co-kpi-meta">Recorded provider usage</div>
+<div class="co-card">
+    <div class="co-card-header"><h2 class="h6 mb-0">Recent Generation Requests</h2></div>
+    <div class="co-card-body">
+        <?php if (!$requests): ?><p class="mb-0 text-muted">No generation requests recorded.</p><?php endif; ?>
+        <?php foreach ($requests as $request): ?>
+            <div class="border-bottom py-2">
+                <strong class="text-break"><?= e($request['provider'] . ' · ' . $request['model']) ?></strong>
+                <div class="small"><?= e($request['created_at']) ?> UTC · <?= e(ucfirst($request['status'])) ?>
+                    · ₹<?= e(number_format((float) $request['cost_inr'], 6)) ?>
+                    <?php if ($request['prompt_tokens'] !== null): ?>
+                        · <?= (int) $request['prompt_tokens'] ?> input / <?= (int) $request['output_tokens'] ?> output tokens
+                    <?php endif; ?>
+                </div>
             </div>
-            <div class="co-kpi-icon co-icon-indigo"><i class="bi bi-currency-rupee"></i></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="co-card co-kpi-card">
-            <div>
-                <div class="co-kpi-label">Estimated (Pending)</div>
-                <div class="co-kpi-value">&#8377;0.00</div>
-                <div class="co-kpi-meta">Pre-flight estimate</div>
-            </div>
-            <div class="co-kpi-icon co-icon-sky"><i class="bi bi-calculator"></i></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="co-card co-kpi-card">
-            <div>
-                <div class="co-kpi-label">Successful Requests</div>
-                <div class="co-kpi-value">0</div>
-                <div class="co-kpi-meta">Today: 0</div>
-            </div>
-            <div class="co-kpi-icon co-icon-success"><i class="bi bi-check2-circle"></i></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="co-card co-kpi-card">
-            <div>
-                <div class="co-kpi-label">Failed Requests</div>
-                <div class="co-kpi-value">0</div>
-                <div class="co-kpi-meta">Budget blocks &amp; errors</div>
-            </div>
-            <div class="co-kpi-icon co-icon-danger"><i class="bi bi-exclamation-triangle"></i></div>
-        </div>
+        <?php endforeach; ?>
     </div>
 </div>
-
-<div class="row g-4">
-    <div class="col-12 col-lg-6">
-        <div class="co-card h-100">
-            <div class="co-card-header">
-                <h2 class="h6 fw-bold mb-0">Provider-wise &amp; Model-wise Usage</h2>
-            </div>
-            <div class="co-card-body">
-                <?php render_empty_state(
-                    'bi-bar-chart',
-                    'No API usage recorded',
-                    'Once API requests are executed, per-provider and per-model breakdowns will appear here.'
-                ); ?>
-            </div>
-        </div>
-    </div>
-    <div class="col-12 col-lg-6">
-        <div class="co-card h-100">
-            <div class="co-card-header">
-                <h2 class="h6 fw-bold mb-0">Usage History Log</h2>
-            </div>
-            <div class="co-card-body">
-                <?php render_empty_state(
-                    'bi-receipt',
-                    'No request logs yet',
-                    'Project-wise expenditure, request timestamps, and actual vs. estimated costs will be listed here.'
-                ); ?>
-            </div>
-        </div>
-    </div>
-</div>
-
 <?php include __DIR__ . '/../includes/footer.php'; ?>

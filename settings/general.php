@@ -3,7 +3,7 @@ require_once __DIR__ . '/../includes/settings.php';
 $admin = require_admin();
 $db = main_database();
 $error = '';
-$schedules = ['nighttime' => 'Nighttime', 'anytime' => 'Anytime', 'manual' => 'Manual only'];
+$schedules = render_schedules();
 $mediaSources = ['catalog_and_stock' => 'Product catalog and stock', 'catalog' => 'Product catalog only', 'stock' => 'Stock only', 'uploads' => 'Uploads only'];
 $timezones = array_combine(DateTimeZone::listIdentifiers(), DateTimeZone::listIdentifiers());
 

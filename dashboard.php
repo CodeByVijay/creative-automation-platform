@@ -6,6 +6,11 @@ require_once __DIR__ . '/includes/settings.php';
 require_admin();
 $db = main_database();
 $settings = app_settings($db);
+$month = (new DateTimeImmutable('now', new DateTimeZone($settings['timezone'])))
+    ->modify('first day of this month')->setTime(0, 0)->setTimezone(new DateTimeZone('UTC'));
+$usageQuery = $db->prepare("SELECT COALESCE(SUM(cost_inr),0) FROM api_usage_logs WHERE status = 'measured' AND created_at >= ?");
+$usageQuery->execute([$month->format('Y-m-d H:i:s')]);
+$monthlySpend = $usageQuery->fetchColumn();
 $providerQuery = $db->prepare('SELECT name, service_type, active FROM api_providers ORDER BY service_type, name');
 $providerQuery->execute();
 $providers = $providerQuery->fetchAll(PDO::FETCH_ASSOC);
@@ -82,7 +87,7 @@ include __DIR__ . '/includes/header.php';
         <div class="co-card co-kpi-card h-100">
             <div>
                 <div class="co-kpi-label">Monthly API Spend</div>
-                <div class="co-kpi-value">&#8377;0.00</div>
+                <div class="co-kpi-value">&#8377;<?= e(number_format((float) $monthlySpend, 2)) ?></div>
                 <div class="co-kpi-meta">Actual recorded cost</div>
             </div>
             <div class="co-kpi-icon co-icon-sky"><i class="bi bi-currency-rupee"></i></div>
@@ -164,7 +169,7 @@ include __DIR__ . '/includes/header.php';
                 <?php render_empty_state(
                     'bi-cpu',
                     'Render queue is idle',
-                    'Videos are processed sequentially with support for scheduled nighttime rendering.'
+                    'Your queued videos will appear here.'
                 ); ?>
             </div>
         </div>

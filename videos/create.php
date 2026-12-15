@@ -1,8 +1,24 @@
 <?php
-require_once __DIR__ . '/../config/product_database.php';
+require_once __DIR__ . '/../includes/script_generation.php';
 require_admin();
 $db = main_database();
+$loadedDraft = null;
+$draftId = filter_input(INPUT_GET, 'draft', FILTER_VALIDATE_INT);
+$versionId = filter_input(INPUT_GET, 'version', FILTER_VALIDATE_INT);
+if ($draftId) {
+    $query = $db->prepare('SELECT v.content FROM script_versions v JOIN script_drafts d ON d.id=v.draft_id
+        WHERE d.id=? AND d.admin_id=? AND (? IS NULL OR v.id=?) ORDER BY v.id DESC LIMIT 1');
+    $versionId = $versionId ?: null;
+    $query->execute([$draftId, $_SESSION['admin_id'], $versionId, $versionId]);
+    $loadedDraft = json_decode((string) $query->fetchColumn(), true);
+    if (!$loadedDraft) {
+        http_response_code(404);
+        exit('Draft not found.');
+    }
+}
+$generationToken = new_generation_token();
 $defaults = app_settings($db);
+$defaultMediaTab = ['stock' => 'mediaTabStockImg', 'uploads' => 'mediaTabUpload'][$defaults['media_source']] ?? 'mediaTabProduct';
 $brandQuery = $db->prepare('SELECT business_name, website_url, cta, subtitle_style FROM brand_settings WHERE id = 1');
 $brandQuery->execute();
 $brand = $brandQuery->fetch(PDO::FETCH_ASSOC);
@@ -10,13 +26,17 @@ $duration = (int) $defaults['video_duration'];
 $ratio = $defaults['aspect_ratio'];
 $sizes = ['9:16' => '1080×1920', '1:1' => '1080×1080', '16:9' => '1920×1080'];
 $sizes[$ratio] = $defaults['video_width'] . '×' . $defaults['video_height'];
-$providerQuery = $db->prepare('SELECT id, name, service_type FROM api_providers WHERE active = 1 ORDER BY name');
+$providerQuery = $db->prepare("SELECT id, name, service_type FROM api_providers WHERE active = 1
+    AND (service_type <> 'script' OR chat_protocol = 'openai_chat') ORDER BY name");
 $providerQuery->execute();
 $providers = $providerQuery->fetchAll(PDO::FETCH_ASSOC);
-$modelQuery = $db->prepare('SELECT m.id, m.name, m.provider_id FROM ai_models m JOIN api_providers p ON p.id = m.provider_id
-    WHERE m.active = 1 AND p.active = 1 ORDER BY m.name');
+$modelQuery = $db->prepare("SELECT m.id, m.name, m.provider_id FROM ai_models m JOIN api_providers p ON p.id = m.provider_id
+    WHERE m.active = 1 AND p.active = 1 AND p.service_type = 'script' AND p.chat_protocol = 'openai_chat' ORDER BY m.name");
 $modelQuery->execute();
 $models = $modelQuery->fetchAll(PDO::FETCH_ASSOC);
+$promptQuery = $db->prepare('SELECT id, name, campaign_type, instructions FROM prompt_templates WHERE active = 1 ORDER BY name, id');
+$promptQuery->execute();
+$templates = $promptQuery->fetchAll(PDO::FETCH_ASSOC);
 $voiceQuery = $db->prepare('SELECT v.id, v.name, v.language, v.gender, v.provider_id, v.speed FROM voice_configurations v
     JOIN api_providers p ON p.id = v.provider_id WHERE v.active = 1 AND p.active = 1 ORDER BY v.name');
 $voiceQuery->execute();
@@ -25,7 +45,7 @@ $voiceLanguages = array_unique(array_column($voices, 'language'));
 sort($voiceLanguages);
 $products = [];
 $source = product_source($db);
-if (!empty($source['active']) && in_array($defaults['media_source'], ['catalog_and_stock', 'catalog'], true)) {
+if (!empty($source['active'])) {
     try {
         $products = product_catalog($source);
     } catch (Throwable $error) {
@@ -126,10 +146,10 @@ include __DIR__ . '/../includes/header.php';
                 <div class="row g-3">
                     <div class="col-12 col-md-8">
                         <label for="campaignName" class="form-label small fw-semibold">Campaign Name</label>
-                        <input type="text" class="form-control" id="campaignName" placeholder="e.g., Fresh Harvest Weekend Offer">
+                        <input type="text" class="form-control" id="campaignName" maxlength="120" placeholder="e.g., Fresh Harvest Weekend Offer">
                     </div>
                     <div class="col-12 col-md-4">
-                        <label for="campaignObjective" class="form-label small fw-semibold">Campaign Objective</label>
+                        <label for="campaignObjective" class="form-label small fw-semibold">Campaign Type</label>
                         <select class="form-select" id="campaignObjective">
                             <?php foreach (campaign_types() as $key => $label): ?>
                                 <option value="<?= e($key) ?>"<?= selected_option('product_promotion', $key) ?>><?= e($label) ?></option>
@@ -138,17 +158,14 @@ include __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="col-12 col-md-6">
                         <label for="targetAudience" class="form-label small fw-semibold">Target Audience</label>
-                        <input type="text" class="form-control" id="targetAudience" placeholder="e.g., Urban families, daily shoppers">
+                        <input type="text" class="form-control" id="targetAudience" maxlength="200" placeholder="e.g., Urban families, daily shoppers">
                     </div>
                     <div class="col-6 col-md-3">
                         <label for="campaignLanguage" class="form-label small fw-semibold">Language</label>
                         <select class="form-select" id="campaignLanguage">
-                            <option value="en">English</option>
-                            <option value="hi">Hindi</option>
-                            <option value="hinglish">Hinglish</option>
-                            <option value="ta">Tamil</option>
-                            <option value="te">Telugu</option>
-                            <option value="mr">Marathi</option>
+                            <?php foreach (campaign_languages() as $key => $label): ?>
+                                <option value="<?= e($key) ?>"><?= e($label) ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="col-6 col-md-3">
@@ -184,23 +201,43 @@ include __DIR__ . '/../includes/header.php';
                             </div>
                         </div>
                     </div>
+                    <div class="col-12 col-md-8">
+                        <label for="campaignGoal" class="form-label small fw-semibold">Campaign Objective</label>
+                        <input type="text" class="form-control" id="campaignGoal" maxlength="300" required
+                            placeholder="e.g., Encourage new shoppers to place their first order">
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label for="campaignTone" class="form-label small fw-semibold">Tone (Optional)</label>
+                        <input type="text" class="form-control" id="campaignTone" maxlength="100" placeholder="e.g., Warm and conversational">
+                    </div>
                     <div class="col-12">
-                        <label for="productSelection" class="form-label small fw-semibold">Featured Product</label>
-                        <div class="input-group">
-                            <select class="form-select" id="productSelection">
-                                <option value="">Select a product from your catalog (optional)</option>
+                        <label for="productSelection" class="form-label small fw-semibold">Featured Products (Optional)</label>
+                        <?php if ($products): ?>
+                            <select class="form-select" id="productSelection" multiple size="3" aria-describedby="productSelectionHelp">
                                 <?php foreach ($products as $product): ?>
                                     <option value="<?= e((string) $product['id']) ?>"><?= e((string) $product['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
-                            <a href="<?= e(app_url('libraries/products.php')) ?>" class="btn btn-outline-secondary" title="Browse Product Library">
-                                <i class="bi bi-box-seam"></i>
-                            </a>
-                        </div>
+                            <div id="productSelectionHelp" class="form-text">Choose up to five. On desktop, hold Ctrl or Command to select more than one.</div>
+                        <?php else: ?>
+                            <p class="small mb-0"><a href="<?= e(app_url('libraries/products.php')) ?>">Browse the Product Library</a> or continue without products.</p>
+                        <?php endif; ?>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="keyMessage" class="form-label small fw-semibold">Key Message (Optional)</label>
+                        <input type="text" class="form-control" id="keyMessage" maxlength="400" placeholder="What should viewers remember?">
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="campaignBenefits" class="form-label small fw-semibold">Benefits (Optional)</label>
+                        <input type="text" class="form-control" id="campaignBenefits" maxlength="500" placeholder="e.g., Convenient delivery and clear pricing">
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label small fw-semibold" for="campaignCta">Call to Action (CTA)</label>
+                        <input type="text" class="form-control" id="campaignCta" maxlength="100" placeholder="e.g., Shop Now" value="<?= e($brand['cta']) ?>">
                     </div>
                     <div class="col-12">
-                        <label for="campaignNotes" class="form-label small fw-semibold">Creative Brief &amp; Instructions</label>
-                        <textarea class="form-control" id="campaignNotes" rows="3" placeholder="Key product benefits, promotional offer, or opening hook ideas..."></textarea>
+                        <label for="campaignNotes" class="form-label small fw-semibold">Additional Instructions (Optional)</label>
+                        <textarea class="form-control" id="campaignNotes" rows="3" maxlength="2000" placeholder="Mention a seasonal offer, preferred opening hook, or other instructions."></textarea>
                     </div>
                 </div>
             </div>
@@ -216,6 +253,10 @@ include __DIR__ . '/../includes/header.php';
                 <span class="co-badge co-badge-neutral" id="scriptApprovalBadge">Draft</span>
             </div>
             <div class="co-card-body">
+                <form id="scriptGenerationForm" action="<?= e(app_url('videos/generate_script.php')) ?>" method="post" hidden>
+                    <?php csrf_field(); ?>
+                    <input type="hidden" name="generation_token" value="<?= e($generationToken) ?>">
+                </form>
                 <div class="row g-3 mb-3">
                     <div class="col-12 col-md-5">
                         <label class="form-label small fw-semibold" for="scriptProvider">AI Provider</label>
@@ -238,10 +279,30 @@ include __DIR__ . '/../includes/header.php';
                         </select>
                     </div>
                     <div class="col-12 col-md-3 d-flex align-items-end">
-                        <button type="button" class="btn btn-primary co-btn-primary w-100" data-unavailable-action="AI script generation">
+                        <button type="button" class="btn btn-primary co-btn-primary w-100" id="generateScriptBtn">
                             <i class="bi bi-magic me-1"></i>Generate
                         </button>
                     </div>
+                </div>
+
+                <p class="form-text mb-3">Generation sends your campaign brief to the selected provider and may incur charges.
+                    <a href="<?= e(app_url('settings/api_configuration.php')) ?>">Provider settings</a>
+                </p>
+                <div id="generationStatus" class="alert small" role="status" aria-live="polite" hidden></div>
+
+                <div class="mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                        <label class="form-label small fw-semibold mb-0" for="promptTemplate">Prompt Template (Optional)</label>
+                        <a class="small" href="<?= e(app_url('settings/prompt_templates.php')) ?>">Manage Templates</a>
+                    </div>
+                    <select class="form-select" id="promptTemplate">
+                        <option value="">Choose a template for this campaign</option>
+                        <?php foreach ($templates as $template): ?>
+                            <option value="<?= (int) $template['id'] ?>" data-campaign="<?= e($template['campaign_type']) ?>"
+                                data-instructions="<?= e($template['instructions']) ?>"><?= e($template['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <textarea id="promptInstructions" class="form-control mt-2" rows="3" aria-label="Template instructions" readonly hidden></textarea>
                 </div>
 
                 <div class="mb-3">
@@ -249,15 +310,15 @@ include __DIR__ . '/../includes/header.php';
                         <label for="scriptEditor" class="form-label small fw-semibold mb-0">Voiceover Script</label>
                         <span class="small text-muted">Est. Read Time: <strong id="estScriptDuration">0s</strong></span>
                     </div>
-                    <textarea class="form-control" id="scriptEditor" rows="4" placeholder="Write your marketing script here..."></textarea>
+                    <textarea class="form-control" id="scriptEditor" rows="4" maxlength="8000" placeholder="Write your marketing script here..."></textarea>
                 </div>
 
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                     <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" data-unavailable-action="Script regeneration">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="regenerateScriptBtn">
                             <i class="bi bi-arrow-clockwise me-1"></i>Regenerate
                         </button>
-                        <button type="button" class="btn btn-outline-success btn-sm" id="approveScriptBtn">
+                        <button type="button" class="btn btn-outline-success btn-sm" id="approveScriptBtn" aria-pressed="false">
                             <i class="bi bi-check2-circle me-1"></i>Approve Script
                         </button>
                     </div>
@@ -266,7 +327,33 @@ include __DIR__ . '/../includes/header.php';
                     </button>
                 </div>
 
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <button type="button" id="saveScriptDraft" class="btn btn-primary co-btn-primary">Save Draft</button>
+                    <a href="<?= e(app_url('libraries/scripts.php')) ?>" class="btn btn-outline-secondary">Script History</a>
+                </div>
                 <h3 class="small fw-bold text-uppercase text-muted mb-2">Scene Storyboard</h3>
+                <template id="storyboardSceneTemplate">
+                    <div class="p-3 border rounded-3 bg-light">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between mb-2 gap-2">
+                            <h4 class="small fw-semibold mb-0" data-scene-title></h4>
+                            <button type="button" class="btn btn-outline-secondary" data-regenerate-scene>Regenerate Scene</button>
+                        </div>
+                        <div class="row g-2">
+                            <label class="col-12 col-sm-4 small">Seconds
+                                <input type="number" min="1" max="90" class="form-control" data-scene-field="duration_seconds">
+                            </label>
+                            <label class="col-12 col-sm-8 small">On-Screen Text
+                                <input type="text" maxlength="400" class="form-control" data-scene-field="on_screen_text">
+                            </label>
+                            <label class="col-12 small">Visual Direction
+                                <textarea rows="2" maxlength="1200" class="form-control" data-scene-field="visual"></textarea>
+                            </label>
+                            <label class="col-12 small">Scene Narration
+                                <textarea rows="2" maxlength="1600" class="form-control" data-scene-field="narration"></textarea>
+                            </label>
+                        </div>
+                    </div>
+                </template>
                 <div id="storyboardList" class="d-flex flex-column gap-2">
                     <div class="p-3 border rounded-3 bg-light">
                         <div class="d-flex justify-content-between align-items-center mb-1">
@@ -402,19 +489,20 @@ include __DIR__ . '/../includes/header.php';
             </div>
             <div class="co-card-body">
                 <ul class="nav nav-pills mb-3 gap-1" role="tablist">
-                    <li class="nav-item"><button class="nav-link active btn-sm" data-bs-toggle="pill" data-bs-target="#mediaTabProduct" type="button">Product Photos</button></li>
-                    <li class="nav-item"><button class="nav-link btn-sm" data-bs-toggle="pill" data-bs-target="#mediaTabUpload" type="button">Uploads</button></li>
-                    <li class="nav-item"><button class="nav-link btn-sm" data-bs-toggle="pill" data-bs-target="#mediaTabStockImg" type="button">Stock Images</button></li>
-                    <li class="nav-item"><button class="nav-link btn-sm" data-bs-toggle="pill" data-bs-target="#mediaTabStockVid" type="button">Stock Videos</button></li>
+                    <?php foreach (['mediaTabProduct' => 'Product Photos', 'mediaTabUpload' => 'Uploads',
+                        'mediaTabStockImg' => 'Stock Images', 'mediaTabStockVid' => 'Stock Videos'] as $tab => $label): ?>
+                        <li class="nav-item"><button class="nav-link btn-sm<?= $tab === $defaultMediaTab ? ' active' : '' ?>"
+                            data-bs-toggle="pill" data-bs-target="#<?= e($tab) ?>" type="button"><?= e($label) ?></button></li>
+                    <?php endforeach; ?>
                 </ul>
 
                 <div class="tab-content mb-4">
-                    <div class="tab-pane fade show active" id="mediaTabProduct">
+                    <div class="tab-pane fade<?= $defaultMediaTab === 'mediaTabProduct' ? ' show active' : '' ?>" id="mediaTabProduct">
                         <div class="p-3 border rounded-3 text-center text-muted small bg-light">
                             Connect your product catalog to browse product photography here.
                         </div>
                     </div>
-                    <div class="tab-pane fade" id="mediaTabUpload">
+                    <div class="tab-pane fade<?= $defaultMediaTab === 'mediaTabUpload' ? ' show active' : '' ?>" id="mediaTabUpload">
                         <div class="p-3 border rounded-3 text-center bg-light">
                             <p class="small text-muted mb-2">Upload custom images or video clips</p>
                             <button type="button" class="btn btn-outline-secondary btn-sm" data-unavailable-action="Media upload">
@@ -422,7 +510,7 @@ include __DIR__ . '/../includes/header.php';
                             </button>
                         </div>
                     </div>
-                    <div class="tab-pane fade" id="mediaTabStockImg">
+                    <div class="tab-pane fade<?= $defaultMediaTab === 'mediaTabStockImg' ? ' show active' : '' ?>" id="mediaTabStockImg">
                         <div class="input-group">
                             <input type="search" class="form-control" placeholder="Search stock images...">
                             <button class="btn btn-outline-secondary" type="button" data-unavailable-action="Stock image search">Search</button>
@@ -489,7 +577,7 @@ include __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="ctaText">Call to Action (CTA)</label>
-                        <input type="text" class="form-control" id="ctaText" placeholder="e.g., Order Fresh Today" value="<?= e($brand['cta']) ?>">
+                        <input type="text" class="form-control" id="ctaText" maxlength="100" placeholder="e.g., Shop Now" value="<?= e($brand['cta']) ?>">
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="ctaWebsite">Website URL Overlay</label>
@@ -564,7 +652,12 @@ include __DIR__ . '/../includes/header.php';
 
                 <div class="alert alert-light border small mb-4">
                     <i class="bi bi-clock me-1 text-primary"></i>
-                    Videos render sequentially in the Render Queue. You can start immediately or schedule for your nighttime batch window.
+                    <strong>Render Preference</strong>
+                    <?= e(render_schedules()[$defaults['render_schedule']]) ?>
+                    <?php if ($defaults['render_schedule'] === 'nighttime'): ?>
+                        <?= e($defaults['render_start'] . '–' . $defaults['render_end'] . ' ' . $defaults['timezone']) ?>
+                    <?php endif; ?>
+                    &middot; Up to <?= (int) $defaults['simultaneous_renders'] ?> simultaneous jobs
                 </div>
 
                 <div class="d-flex flex-wrap gap-2">
@@ -654,6 +747,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var previewRatioBadge = document.getElementById('previewRatioBadge');
     var summaryAspect = document.getElementById('summaryAspect');
     var ctaText = document.getElementById('ctaText');
+    var campaignCta = document.getElementById('campaignCta');
     var previewCtaBtn = document.getElementById('previewCtaBtn');
 
     campaignName.addEventListener('input', function () {
@@ -678,7 +772,12 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     ctaText.addEventListener('input', function () {
+        campaignCta.value = ctaText.value;
         previewCtaBtn.textContent = ctaText.value.trim();
+    });
+    campaignCta.addEventListener('input', function () {
+        ctaText.value = campaignCta.value;
+        previewCtaBtn.textContent = campaignCta.value.trim();
     });
 
     var voiceSpeed = document.getElementById('voiceSpeed');
@@ -687,6 +786,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var scriptProvider = document.getElementById('scriptProvider');
     var scriptModel = document.getElementById('scriptModel');
+    var campaign = document.getElementById('campaignObjective');
+    var promptTemplate = document.getElementById('promptTemplate');
+    var promptInstructions = document.getElementById('promptInstructions');
     var voiceProvider = document.getElementById('voiceProvider');
     var voiceGender = document.getElementById('voiceGenderFilter');
     var voiceLanguage = document.getElementById('voiceLangFilter');
@@ -705,6 +807,16 @@ document.addEventListener('DOMContentLoaded', function () {
             return scriptProvider.value === '' || option.provider === scriptProvider.value;
         });
     }
+    function showPromptInstructions() {
+        promptInstructions.value = promptTemplate.selectedOptions[0].dataset.instructions || '';
+        promptInstructions.hidden = promptTemplate.value === '';
+    }
+    function updateTemplates() {
+        updateChoices(promptTemplate, function (option) {
+            return campaign.value === option.campaign;
+        });
+        showPromptInstructions();
+    }
     function updateVoices() {
         updateChoices(voiceChoice, function (option) {
             return (voiceProvider.value === '' || option.provider === voiceProvider.value)
@@ -713,6 +825,9 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
     scriptProvider.addEventListener('change', updateModels);
+    campaign.addEventListener('change', updateTemplates);
+    promptTemplate.addEventListener('change', showPromptInstructions);
+    updateTemplates();
     [voiceProvider, voiceGender, voiceLanguage].forEach(function (filter) {
         filter.addEventListener('change', updateVoices);
     });
@@ -742,25 +857,219 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var approveBtn = document.getElementById('approveScriptBtn');
     var approvalBadge = document.getElementById('scriptApprovalBadge');
-    var approved = false;
-    approveBtn.addEventListener('click', function () {
-        approved = !approved;
+    var scriptEditor = document.getElementById('scriptEditor');
+    var storyboardList = document.getElementById('storyboardList');
+    var sceneTemplate = document.getElementById('storyboardSceneTemplate');
+    var addSceneBtn = document.getElementById('addStoryboardSceneBtn');
+    var estimatedDuration = document.getElementById('estScriptDuration');
+    var generateButton = document.getElementById('generateScriptBtn');
+    var regenerateButton = document.getElementById('regenerateScriptBtn');
+    var generationForm = document.getElementById('scriptGenerationForm');
+    var generationStatus = document.getElementById('generationStatus');
+    var generationToken = generationForm.elements.generation_token;
+    var objective = document.getElementById('campaignGoal');
+    var generating = false;
+
+    function setApproved(approved) {
+        approveBtn.setAttribute('aria-pressed', approved ? 'true' : 'false');
         approvalBadge.textContent = approved ? 'Approved' : 'Draft';
         approvalBadge.className = approved ? 'co-badge co-badge-success' : 'co-badge co-badge-neutral';
+    }
+
+    function updateScriptEstimate() {
+        var script = scriptEditor.value.trim();
+        var words = script ? script.split(/\s+/).length : 0;
+        estimatedDuration.textContent = Math.ceil(words * 60 / 145) + 's';
+        setApproved(false);
+    }
+
+    approveBtn.addEventListener('click', function () {
+        saveDraft(approveBtn.getAttribute('aria-pressed') !== 'true');
+    });
+    scriptEditor.addEventListener('input', updateScriptEstimate);
+    storyboardList.addEventListener('input', function () { setApproved(false); });
+
+    function addStoryboardScene(scene) {
+        var card = sceneTemplate.content.cloneNode(true);
+        card.querySelector('[data-scene-title]').textContent = 'Scene ' + (storyboardList.children.length + 1);
+        card.querySelectorAll('[data-scene-field]').forEach(function (field) {
+            field.value = scene[field.dataset.sceneField] || '';
+        });
+        storyboardList.appendChild(card);
+    }
+
+    addSceneBtn.addEventListener('click', function () {
+        addStoryboardScene({});
+        setApproved(false);
     });
 
-    var addSceneBtn = document.getElementById('addStoryboardSceneBtn');
-    var storyboardList = document.getElementById('storyboardList');
-    addSceneBtn.addEventListener('click', function () {
-        var count = storyboardList.children.length + 1;
-        var item = document.createElement('div');
-        item.className = 'p-3 border rounded-3 bg-light';
-        item.innerHTML = '<div class="d-flex justify-content-between align-items-center mb-1">' +
-            '<span class="co-badge co-badge-indigo">Scene ' + count + '</span>' +
-            '<span class="small text-muted">Custom Scene</span></div>' +
-            '<input type="text" class="form-control form-control-sm" placeholder="Visual direction &amp; on-screen text...">';
-        storyboardList.appendChild(item);
+    function showGenerationStatus(message, style) {
+        generationStatus.className = 'alert alert-' + style + ' small';
+        generationStatus.textContent = message;
+        generationStatus.hidden = false;
+    }
+
+    var fields = {
+            campaign_name: 'campaignName', campaign_type: 'campaignObjective', campaign_objective: 'campaignGoal',
+            target_audience: 'targetAudience', language: 'campaignLanguage', tone: 'campaignTone',
+            duration: 'videoDuration', key_message: 'keyMessage', benefits: 'campaignBenefits',
+            call_to_action: 'campaignCta', additional_instructions: 'campaignNotes',
+            provider_id: 'scriptProvider', model_id: 'scriptModel', template_id: 'promptTemplate'
+        };
+    var draftId = <?= (int) $draftId ?>;
+    var savedDraft = <?= json_encode($loadedDraft, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+    var saveDraftButton = document.getElementById('saveScriptDraft');
+
+    function sceneValues(card) {
+        var scene = {};
+        card.querySelectorAll('[data-scene-field]').forEach(function (input) {
+            scene[input.dataset.sceneField] = input.value;
+        });
+        if (!Object.keys(scene).length) scene.visual = card.querySelector('input').value;
+        return scene;
+    }
+
+    async function saveDraft(approved) {
+        saveDraftButton.disabled = true;
+        approveBtn.disabled = true;
+        try {
+            var values = {};
+            Object.keys(fields).forEach(function (key) { values[key] = document.getElementById(fields[key]).value; });
+            var products = document.getElementById('productSelection');
+            var form = new FormData(generationForm);
+            form.set('title', campaignName.value);
+            form.set('draft_id', draftId || '');
+            form.set('approved', approved ? '1' : '0');
+            form.set('content', JSON.stringify({
+                fields: values, script: scriptEditor.value,
+                scenes: Array.from(storyboardList.children).map(sceneValues),
+                products: products ? Array.from(products.selectedOptions).map(function (option) { return option.value; }) : []
+            }));
+            var response = await fetch(<?= json_encode(app_url('videos/save_script.php')) ?>, {method:'POST', body:form});
+            var result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Could not save the draft.');
+            draftId = result.id;
+            var url = new URL(window.location.href);
+            url.searchParams.set('draft', draftId);
+            url.searchParams.delete('version');
+            history.replaceState(null, '', url);
+            setApproved(approved);
+            showGenerationStatus(approved ? 'Approved version saved.' : 'Draft saved to Script History.', 'success');
+        } catch (error) {
+            showGenerationStatus('Could not save this draft. Check your session and script.', 'danger');
+        } finally {
+            saveDraftButton.disabled = false;
+            approveBtn.disabled = false;
+        }
+    }
+
+    if (savedDraft) {
+        Object.keys(fields).forEach(function (key) {
+            if (typeof savedDraft.fields[key] === 'string') document.getElementById(fields[key]).value = savedDraft.fields[key];
+        });
+        updateModels();
+        updateTemplates();
+        var savedProducts = document.getElementById('productSelection');
+        if (savedProducts && Array.isArray(savedDraft.products)) {
+            Array.from(savedProducts.options).forEach(function (option) { option.selected = savedDraft.products.includes(option.value); });
+        }
+        scriptEditor.value = savedDraft.script;
+        storyboardList.textContent = '';
+        savedDraft.scenes.forEach(addStoryboardScene);
+        [campaignName, campaignCta, videoDuration].forEach(function (field) { field.dispatchEvent(new Event('input')); });
+        updateScriptEstimate();
+        setApproved(Boolean(savedDraft.approved));
+        goToStep(2);
+    }
+    saveDraftButton.addEventListener('click', function () { saveDraft(false); });
+    storyboardList.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-regenerate-scene]');
+        if (button) generateScript(button.closest('.bg-light'));
     });
+
+    async function generateScript(sceneCard) {
+        if (generating) return;
+        if (!scriptProvider.value || !scriptModel.value) {
+            showGenerationStatus('Choose an AI provider and model before generating.', 'warning');
+            return;
+        }
+        if (!objective.value.trim()) {
+            showGenerationStatus('Enter a campaign objective in Step 1 before generating.', 'warning');
+            return;
+        }
+        var products = document.getElementById('productSelection');
+        var selection = products ? Array.from(products.selectedOptions) : [];
+        if (selection.length > 5) {
+            showGenerationStatus('Choose up to five products in Step 1.', 'warning');
+            return;
+        }
+        var hasDraft = scriptEditor.value.trim() || Array.from(storyboardList.querySelectorAll('input, textarea')).some(function (field) {
+            return field.value.trim();
+        });
+        var message = 'Send your brief to ' + scriptProvider.selectedOptions[0].textContent.trim()
+            + ' to generate a script and storyboard? The provider may charge for this request.';
+        if (sceneCard) message = 'Regenerate this scene? The selected provider may charge for the request.';
+        if (hasDraft && !sceneCard) message += ' A successful generation replaces the current draft.';
+        if (!window.confirm(message)) return;
+
+        var form = new FormData(generationForm);
+        Object.keys(fields).forEach(function (name) {
+            form.append(name, document.getElementById(fields[name]).value);
+        });
+        selection.forEach(function (product) { form.append('products[]', product.value); });
+        if (sceneCard) {
+            var scene = sceneValues(sceneCard);
+            if (!scene.duration_seconds) {
+                showGenerationStatus('Enter the scene duration before regenerating.', 'warning');
+                return;
+            }
+            form.append('scene_duration', scene.duration_seconds);
+            form.append('scene_context', JSON.stringify(scene));
+        }
+        form.append('confirmed', '1');
+
+        generating = true;
+        var reloadRequired = false;
+        generateButton.disabled = true;
+        regenerateButton.disabled = true;
+        showGenerationStatus('Generating the script and storyboard…', 'info');
+        try {
+            var response = await fetch(generationForm.action, {method: 'POST', body: form, credentials: 'same-origin'});
+            if (response.redirected || response.status === 403) {
+                reloadRequired = true;
+                showGenerationStatus('Your session expired. Reload the wizard and sign in again.', 'warning');
+                return;
+            }
+            var result = await response.json();
+            if (result.generation_token) generationToken.value = result.generation_token;
+            if (!response.ok) {
+                reloadRequired = response.status === 409;
+                showGenerationStatus(result.error || 'The provider could not generate this draft.', 'danger');
+                return;
+            }
+            if (sceneCard) {
+                sceneCard.querySelectorAll('[data-scene-field]').forEach(function (field) {
+                    field.value = result.scenes[0][field.dataset.sceneField];
+                });
+            } else {
+                scriptEditor.value = result.script;
+                storyboardList.textContent = '';
+                result.scenes.forEach(addStoryboardScene);
+            }
+            updateScriptEstimate();
+            showGenerationStatus(sceneCard ? 'Scene replaced. Review it and save the draft.' : 'Script and storyboard ready. Review and save your draft.', 'success');
+        } catch (error) {
+            reloadRequired = true;
+            showGenerationStatus('The response could not be read. Your draft is still here. Reload before submitting another request.', 'danger');
+        } finally {
+            generating = false;
+            generateButton.disabled = reloadRequired;
+            regenerateButton.disabled = reloadRequired;
+        }
+    }
+
+    generateButton.addEventListener('click', function () { generateScript(null); });
+    regenerateButton.addEventListener('click', function () { generateScript(null); });
 });
 </script>
 

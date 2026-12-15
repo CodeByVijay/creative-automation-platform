@@ -1,22 +1,25 @@
 <?php
-require_once __DIR__ . '/../includes/settings.php';
+require_once __DIR__ . '/../integrations/openai_chat.php';
 $admin = require_admin();
 $db = main_database();
 $services = ['script' => 'Scripts & Storyboards', 'tts' => 'Text-to-Speech', 'stock' => 'Stock Media'];
 $authMethods = ['header' => 'API key header', 'bearer' => 'Bearer token', 'query' => 'Query parameter', 'none' => 'No authentication'];
+$chatProtocols = ['' => 'Not configured', 'openai_chat' => 'OpenAI-compatible chat'];
 $presets = [
     'auvryn' => [
         'label' => 'Auvryn Claude — AI Script Generation',
         'name' => 'Auvryn Claude',
         'service_type' => 'script',
-        'base_url' => '',
-        'endpoint' => '/v1/messages',
+        'base_url' => 'https://auvryn.online/api/v1',
+        'endpoint' => '/chat/completions',
+        'chat_protocol' => 'openai_chat',
+        'models_endpoint' => '/models',
         'video_endpoint' => '',
-        'auth_method' => 'header',
-        'auth_name' => 'x-api-key',
+        'auth_method' => 'bearer',
+        'auth_name' => '',
         'timeout_seconds' => 30,
         'price_unit' => 'per 1M tokens',
-        'hint' => 'Enter the public HTTPS URL issued for your Auvryn account and paste your API key.',
+        'hint' => 'Enter the gateway API key, then add a model under AI Models. Verify the URL against your account.',
     ],
     'sarvam' => [
         'label' => 'Sarvam AI — Voice Generation',
@@ -51,6 +54,8 @@ $presets = [
         'base_url' => '',
         'endpoint' => '',
         'video_endpoint' => '',
+        'chat_protocol' => 'openai_chat',
+        'models_endpoint' => '',
         'auth_method' => 'bearer',
         'auth_name' => '',
         'timeout_seconds' => 30,
@@ -59,18 +64,33 @@ $presets = [
     ],
 ];
 $error = '';
-$id = record_id();
+$id = $_SERVER['REQUEST_METHOD'] === 'POST' ? 0 : record_id();
 $provider = [
     'name' => '', 'service_type' => 'script', 'base_url' => '', 'endpoint' => '', 'video_endpoint' => '',
-    'auth_method' => 'header', 'auth_name' => '', 'timeout_seconds' => 30, 'price_inr' => '',
+    'chat_protocol' => '', 'models_endpoint' => '', 'auth_method' => 'header', 'auth_name' => '', 'timeout_seconds' => 30, 'price_inr' => '',
     'price_unit' => '', 'daily_budget_inr' => '', 'active' => 0, 'has_key' => 0, 'has_headers' => 0,
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
+    $id = record_id();
     try {
+        if (post_value('action') === 'test') {
+            $savedProvider = chat_provider($db, $id, false);
+            $availableModels = chat_provider_models($savedProvider);
+            $models = $db->prepare('SELECT model_code FROM ai_models WHERE provider_id = ? AND active = 1');
+            $models->execute([$id]);
+            $configuredModels = $models->fetchAll(PDO::FETCH_COLUMN);
+            $matched = count(array_intersect($configuredModels, $availableModels));
+            $modelStatus = $configuredModels
+                ? ' ' . $matched . ' of ' . count($configuredModels) . ' active Studio models were found.'
+                : ' Add an AI model to use this provider in the wizard.';
+            flash_success('Model list connection verified.' . $modelStatus);
+            redirect_to('settings/api_configuration.php?edit=' . $id . '#providerForm');
+        }
         $name = setting_text('name', 'Provider name', 100);
         $service = setting_choice('service_type', 'service type', $services);
+        $chatProtocol = $service === 'script' ? setting_choice('chat_protocol', 'script protocol', $chatProtocols) : '';
         $method = setting_choice('auth_method', 'authentication method', $authMethods);
         $active = checked_setting('active');
         $apiKey = post_value('api_key');
@@ -103,18 +123,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new InvalidArgumentException('Enter a valid authentication header or parameter name.');
         }
         $endpoint = setting_text('endpoint', 'Endpoint path', 255, false);
+        $modelsEndpoint = $chatProtocol !== '' ? setting_text('models_endpoint', 'Model list path', 255, false) : '';
+        if ($chatProtocol !== '' && $endpoint === '') {
+            throw new InvalidArgumentException('Enter the chat completion path in Advanced Settings.');
+        }
+        if ($modelsEndpoint !== '' && rtrim($modelsEndpoint, '/') === rtrim($endpoint, '/')) {
+            throw new InvalidArgumentException('The model list path must be separate from the generation endpoint.');
+        }
+        if ($chatProtocol !== '' && $method === 'header' && !chat_header_allowed($authName)) {
+            throw new InvalidArgumentException('Use Bearer token or enter a supported API key header name.');
+        }
         $videoEndpoint = $service === 'stock' ? setting_text('video_endpoint', 'Video search path', 255, false) : '';
-        foreach ([$endpoint, $videoEndpoint] as $path) {
-            if ($path !== '' && (!preg_match('~\A/(?:[A-Za-z0-9._\~-]+(?:/[A-Za-z0-9._\~-]+)*/?)?\z~', $path)
-                || array_intersect(['.', '..'], explode('/', $path)))) {
-                throw new InvalidArgumentException('Endpoints must be paths on the API host, such as /v1/messages.');
+        foreach ([$endpoint, $videoEndpoint, $modelsEndpoint] as $path) {
+            if (!valid_provider_path($path)) {
+                throw new InvalidArgumentException('Endpoints must be paths on the API host, such as /chat/completions.');
+            }
+        }
+        if ($chatProtocol !== '' && $headers !== '') {
+            foreach ($headerValues as $headerName => $headerValue) {
+                if (!chat_header_allowed($headerName) || ($method === 'header' && strcasecmp($authName, $headerName) === 0)) {
+                    throw new InvalidArgumentException('Remove reserved or duplicate headers from Additional Headers.');
+                }
             }
         }
         $baseUrl = public_https_url(setting_text('base_url', 'API URL', 512, (bool) $active), 'API URL');
-        if ($baseUrl === '' && ($endpoint !== '' || $videoEndpoint !== '')) {
-            throw new InvalidArgumentException('Enter the API URL before specifying separate paths.');
-        }
-
         $db->beginTransaction();
         $query = $db->prepare('SELECT * FROM api_providers WHERE id = ? FOR UPDATE');
         $query->execute([$id]);
@@ -129,6 +161,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!empty($previous['headers']) && $headers === '' && !checked_setting('clear_headers')) {
                 throw new InvalidArgumentException('Replace or remove the saved additional headers when changing the API host.');
             }
+        }
+        if ($previous && $chatProtocol !== '' && $method !== $previous['auth_method']
+            && !empty($previous['api_key']) && $method !== 'none' && $apiKey === '' && !checked_setting('clear_key')) {
+            throw new InvalidArgumentException('Re-enter the API key when changing the authentication method.');
         }
         $savedKey = $previous['api_key'] ?? null;
         $savedHeaders = $previous['headers'] ?? null;
@@ -147,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $values = [
             'name' => $name, 'service_type' => $service, 'base_url' => $baseUrl,
-            'endpoint' => $endpoint, 'video_endpoint' => $videoEndpoint, 'auth_method' => $method,
+            'endpoint' => $endpoint, 'chat_protocol' => $chatProtocol, 'models_endpoint' => $modelsEndpoint, 'video_endpoint' => $videoEndpoint, 'auth_method' => $method,
             'auth_name' => $authName, 'api_key' => $savedKey, 'headers' => $savedHeaders,
             'timeout_seconds' => setting_integer('timeout_seconds', 'Request timeout', 1, 120),
             'price_inr' => setting_decimal('price_inr', 'Price', 0, 99999999, 6),
@@ -160,13 +196,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $changed = changed_fields($previous, $values);
         if (!$id) {
-            $save = $db->prepare('INSERT INTO api_providers (name, service_type, base_url, endpoint, video_endpoint, auth_method,
+            $save = $db->prepare('INSERT INTO api_providers (name, service_type, base_url, endpoint, chat_protocol, models_endpoint, video_endpoint, auth_method,
                 auth_name, api_key, headers, timeout_seconds, price_inr, price_unit, daily_budget_inr, active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $save->execute(array_values($values));
             $savedId = (int) $db->lastInsertId();
         } elseif ($changed) {
-            $save = $db->prepare('UPDATE api_providers SET name = ?, service_type = ?, base_url = ?, endpoint = ?, video_endpoint = ?,
+            $save = $db->prepare('UPDATE api_providers SET name = ?, service_type = ?, base_url = ?, endpoint = ?, chat_protocol = ?, models_endpoint = ?, video_endpoint = ?,
                 auth_method = ?, auth_name = ?, api_key = ?, headers = ?, timeout_seconds = ?, price_inr = ?, price_unit = ?,
                 daily_budget_inr = ?, active = ? WHERE id = ?');
             $save->execute(array_merge(array_values($values), [$id]));
@@ -182,11 +218,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($db->inTransaction()) {
             $db->rollBack();
         }
-        $error = settings_error($exception);
+        if ($exception instanceof PDOException && $exception->getCode() === '23000') {
+            http_response_code(422);
+            $error = 'A provider with this name already exists for the selected service. Configure it from the list or use a different name.';
+        } elseif ($exception instanceof ChatProviderError) {
+            http_response_code(502);
+            $error = $exception->getMessage();
+        } else {
+            $error = settings_error($exception);
+        }
     }
 }
 if ($id) {
-    $query = $db->prepare('SELECT name, service_type, base_url, endpoint, video_endpoint, auth_method, auth_name, timeout_seconds,
+    $query = $db->prepare('SELECT name, service_type, base_url, endpoint, chat_protocol, models_endpoint, video_endpoint, auth_method, auth_name, timeout_seconds,
         price_inr, price_unit, daily_budget_inr, active, api_key IS NOT NULL AS has_key, headers IS NOT NULL AS has_headers
         FROM api_providers WHERE id = ?');
     $query->execute([$id]);
@@ -196,9 +240,43 @@ if ($id) {
         exit('Provider not found.');
     }
 }
+if ($error !== '' && post_value('action') !== 'test') {
+    foreach (['name', 'auth_name', 'timeout_seconds', 'price_inr', 'price_unit', 'daily_budget_inr'] as $field) {
+        $provider[$field] = post_value($field);
+    }
+    foreach (['endpoint', 'video_endpoint', 'models_endpoint'] as $field) {
+        $path = post_value($field);
+        if (preg_match('~\A(?:/[A-Za-z0-9._/\~-]*)?\z~', $path)) {
+            $provider[$field] = $path;
+        }
+    }
+    $submittedUrl = parse_url(post_value('base_url'));
+    if (is_array($submittedUrl) && !array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($submittedUrl))) {
+        $provider['base_url'] = post_value('base_url');
+    }
+    if (!$id && isset($services[post_value('service_type')])) {
+        $provider['service_type'] = post_value('service_type');
+    }
+    if (isset($authMethods[post_value('auth_method')])) {
+        $provider['auth_method'] = post_value('auth_method');
+    }
+    if (isset($chatProtocols[post_value('chat_protocol')])) {
+        $provider['chat_protocol'] = post_value('chat_protocol');
+    }
+    $provider['active'] = checked_setting('active');
+}
 $query = $db->prepare('SELECT id, name, service_type, base_url, active, api_key IS NOT NULL AS has_key FROM api_providers ORDER BY id');
 $query->execute();
 $providers = $query->fetchAll(PDO::FETCH_ASSOC);
+foreach ($presets as &$preset) {
+    foreach ($providers as $row) {
+        if ($preset['name'] === $row['name'] && $preset['service_type'] === $row['service_type']) {
+            $preset['edit_url'] = app_url('settings/api_configuration.php?edit=' . $row['id'] . '#providerForm');
+            break;
+        }
+    }
+}
+unset($preset);
 $pageTitle = 'API Configuration';
 $pageSubtitle = 'Configure external providers for AI scripts, voiceovers, and stock media';
 $activePage = 'set_api';
@@ -217,7 +295,7 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
 <div class="co-card mb-4">
     <div class="co-card-header">
         <h2 class="h6 fw-bold mb-0">Configured Providers (<?= count($providers) ?>)</h2>
-        <span class="small text-muted">Connection tests activate with provider integrations</span>
+        <span class="small text-muted">Connection tests use the saved model list endpoint</span>
     </div>
     <div class="co-card-body">
         <?php if (!$providers): ?>
@@ -253,18 +331,19 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
         <a href="<?= e(app_url('settings/api_configuration.php')) ?>" class="btn btn-sm btn-outline-secondary">Cancel</a>
     </div>
     <div class="co-card-body">
-        <?php if (!$id): ?>
         <div class="mb-3 p-3 rounded-3 bg-light border">
             <label class="form-label small fw-semibold mb-1" for="providerPreset">Provider Preset</label>
             <select class="form-select" id="providerPreset">
                 <option value="">-- Choose a preset to prefill defaults --</option>
                 <?php foreach ($presets as $key => $preset): ?>
-                    <option value="<?= e($key) ?>"><?= e($preset['label']) ?></option>
+                    <?php if (!$id || $provider['service_type'] === $preset['service_type'] || $key === 'custom'): ?>
+                        <option value="<?= e($key) ?>"><?= e($preset['label']) ?></option>
+                    <?php endif; ?>
                 <?php endforeach; ?>
             </select>
-            <div class="form-text" id="presetHint">Selecting a known provider populates its endpoint, authentication method, and pricing unit. All fields remain editable.</div>
+            <div class="form-text" id="presetHint" role="status">Choose a preset before entering credentials. For a second account, give the new provider a unique name.</div>
+            <?php if (!$id): ?><a id="presetEdit" class="btn btn-sm btn-outline-secondary mt-2" hidden>Configure Existing Provider</a><?php endif; ?>
         </div>
-        <?php endif; ?>
 
         <form class="row g-3" method="post">
             <?php csrf_field(); ?>
@@ -277,11 +356,20 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
             settings_active((bool) $provider['active'], 'Enable Provider');
             ?>
             <details class="col-12 border rounded-3 p-3 bg-light"<?= $error !== '' ? ' open' : '' ?>>
-                <summary class="fw-semibold small" style="cursor:pointer;">Advanced Settings (Endpoints, Auth &amp; Budgets)</summary>
+                <summary class="co-settings-summary fw-semibold small">Advanced Settings</summary>
                 <div class="row g-3 mt-1">
                     <?php
-                    settings_input('endpoint', 'Endpoint Path (Optional)', $provider['endpoint'], 'text', 'maxlength="255" placeholder="/v1/messages"', 'Leave blank if the API URL includes the full path.');
+                    settings_input('endpoint', 'Endpoint Path', $provider['endpoint'], 'text', 'maxlength="255" placeholder="/chat/completions"', 'Required for chat generation. Use a path relative to the API URL.');
                     ?>
+                    <div class="col-12" id="scriptSettings">
+                        <div class="row g-3">
+                            <?php
+                            settings_select('chat_protocol', 'Script Protocol', $provider['chat_protocol'], $chatProtocols);
+                            settings_input('models_endpoint', 'Model List Path (Optional)', $provider['models_endpoint'], 'text',
+                                'maxlength="255" placeholder="/models"', 'Used to test the connection and check model IDs.');
+                            ?>
+                        </div>
+                    </div>
                     <div class="col-12 col-sm-6" id="stockSettings">
                         <label class="form-label small fw-semibold" for="video_endpoint">Video Search Path (Optional)</label>
                         <input class="form-control" id="video_endpoint" name="video_endpoint" type="text" maxlength="255" value="<?= e($provider['video_endpoint']) ?>" placeholder="/api/videos/">
@@ -296,8 +384,8 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
                     settings_input('price_unit', 'Pricing Unit (Optional)', $provider['price_unit'], 'text', 'maxlength="50" placeholder="e.g., per 1K chars"');
                     ?>
                     <div class="col-12">
-                        <label class="form-label small fw-semibold" for="headers">Additional Headers (Optional JSON)</label>
-                        <textarea class="form-control font-monospace small" id="headers" name="headers" maxlength="4000" rows="2" placeholder='{"anthropic-version":"2023-06-01"}'></textarea>
+                        <label class="form-label small fw-semibold" for="headers">Additional Headers (Optional)</label>
+                        <textarea class="form-control font-monospace small" id="headers" name="headers" maxlength="4000" rows="2" placeholder='{"X-Workspace":"example"}'></textarea>
                         <div class="form-text"><?= $provider['has_headers'] ? '•••••••• Saved encrypted. Enter a new JSON object to replace.' : 'Optional custom headers as a JSON object.' ?></div>
                     </div>
                     <?php if ($provider['has_key']): ?><div class="col-12"><label class="py-1 small"><input type="checkbox" name="clear_key" value="1"> Remove saved API key</label></div><?php endif; ?>
@@ -309,23 +397,42 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
                 <a class="btn btn-outline-secondary" href="<?= e(app_url('settings/api_configuration.php')) ?>">Cancel</a>
             </div>
         </form>
+        <?php if ($id && $provider['chat_protocol'] === 'openai_chat'): ?>
+            <form method="post" class="d-flex flex-wrap align-items-center gap-2 border-top pt-3 mt-3">
+                <?php csrf_field(); ?>
+                <input type="hidden" name="id" value="<?= $id ?>">
+                <button type="submit" name="action" value="test" class="btn btn-outline-primary">Test Connection</button>
+                <span class="small text-muted">Checks the saved model list. No content is generated.</span>
+            </form>
+        <?php endif; ?>
     </div>
 </div>
 <script>
 (function () {
     var presets = <?= json_encode($presets, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    var editing = <?= $id ? 'true' : 'false' ?>;
     var presetSelect = document.getElementById('providerPreset');
     var presetHint = document.getElementById('presetHint');
+    var presetEdit = document.getElementById('presetEdit');
     var service = document.getElementById('service_type');
     var auth = document.getElementById('auth_method');
     var key = document.getElementById('api_key');
     var authName = document.getElementById('auth_name');
+    var protocol = document.getElementById('chat_protocol');
+    var modelsEndpoint = document.getElementById('models_endpoint');
+    var scriptSettings = document.getElementById('scriptSettings');
     var stockSettings = document.getElementById('stockSettings');
+    var videoEndpoint = document.getElementById('video_endpoint');
 
     function updateFields() {
         var noAuth = auth.value === 'none';
         var hasName = auth.value === 'header' || auth.value === 'query';
+        scriptSettings.hidden = service.value !== 'script';
+        protocol.disabled = scriptSettings.hidden;
+        modelsEndpoint.parentElement.hidden = protocol.value !== 'openai_chat';
+        modelsEndpoint.disabled = scriptSettings.hidden || modelsEndpoint.parentElement.hidden;
         stockSettings.hidden = service.value !== 'stock';
+        videoEndpoint.disabled = stockSettings.hidden;
         key.parentElement.hidden = noAuth;
         key.disabled = noAuth;
         authName.parentElement.hidden = !hasName;
@@ -335,18 +442,26 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
     if (presetSelect) {
         presetSelect.addEventListener('change', function () {
             var p = presets[presetSelect.value];
+            if (presetEdit) presetEdit.hidden = !p || !p.edit_url;
             if (!p) {
                 return;
             }
-            document.getElementById('name').value = p.name;
-            service.value = p.service_type;
+            if (presetEdit && p.edit_url) presetEdit.href = p.edit_url;
+            if (!editing) {
+                document.getElementById('name').value = p.name;
+                service.value = p.service_type;
+            }
             document.getElementById('base_url').value = p.base_url;
             document.getElementById('endpoint').value = p.endpoint;
             document.getElementById('video_endpoint').value = p.video_endpoint;
+            protocol.value = p.chat_protocol || '';
+            modelsEndpoint.value = p.models_endpoint || '';
             auth.value = p.auth_method;
             authName.value = p.auth_name;
             document.getElementById('timeout_seconds').value = p.timeout_seconds;
             document.getElementById('price_unit').value = p.price_unit;
+            key.value = '';
+            document.getElementById('headers').value = '';
             presetHint.textContent = p.hint;
             updateFields();
         });
@@ -354,6 +469,7 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
 
     service.addEventListener('change', updateFields);
     auth.addEventListener('change', updateFields);
+    protocol.addEventListener('change', updateFields);
     updateFields();
 })();
 </script>

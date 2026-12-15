@@ -120,7 +120,7 @@ function valid_admin_email(string $email): bool
 
 function valid_admin_password(string $password): bool
 {
-    return strlen($password) <= 72 && strpos($password, "\0") === false && mb_strlen($password, 'UTF-8') >= 14;
+    return strlen($password) <= 72 && strpos($password, "\0") === false && mb_strlen($password, 'UTF-8') >= 8;
 }
 
 function reserve_login_attempt(PDO $db, string $email): bool

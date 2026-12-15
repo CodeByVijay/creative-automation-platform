@@ -37,7 +37,7 @@ try {
     }
 }
 if (!valid_admin_password($password) || $password !== $confirmation) {
-    fwrite(STDERR, "Passwords must match and contain at least 14 characters and at most 72 bytes.\n");
+    fwrite(STDERR, "Passwords must match and contain at least 8 characters and at most 72 bytes.\n");
     exit(1);
 }
 

@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $current = post_value('current_password');
             $password = post_value('new_password');
             if (!valid_admin_password($password) || $password !== post_value('confirm_password')) {
-                throw new InvalidArgumentException('New passwords must match and contain at least 14 characters and at most 72 bytes.');
+                throw new InvalidArgumentException('New passwords must match and contain at least 8 characters and at most 72 bytes.');
             }
             $query = $db->prepare('SELECT password_hash FROM admin_users WHERE id = ? AND auth_version = ? AND active = 1');
             $query->execute([$admin['id'], $admin['auth_version']]);
@@ -139,16 +139,44 @@ include __DIR__ . '/includes/header.php';
                     <input type="hidden" name="action" value="password">
                     <div class="col-12">
                         <label class="form-label small fw-semibold" for="currentPassword">Current Password</label>
-                        <input type="password" class="form-control" id="currentPassword" name="current_password" maxlength="72" required autocomplete="current-password">
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="currentPassword" name="current_password" maxlength="72" required autocomplete="current-password">
+                            <button class="btn btn-outline-secondary co-pw-toggle" type="button" data-target="currentPassword" aria-label="Show password">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="newPassword">New Password</label>
-                        <input type="password" class="form-control" id="newPassword" name="new_password" minlength="14" maxlength="72" required autocomplete="new-password">
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="newPassword" name="new_password" minlength="8" maxlength="72" required autocomplete="new-password">
+                            <button class="btn btn-outline-secondary co-pw-toggle" type="button" data-target="newPassword" aria-label="Show password">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
+                        <div class="form-text">Use at least 8 characters.</div>
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="confirmPassword">Confirm New Password</label>
-                        <input type="password" class="form-control" id="confirmPassword" name="confirm_password" minlength="14" maxlength="72" required autocomplete="new-password">
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="confirmPassword" name="confirm_password" minlength="8" maxlength="72" required autocomplete="new-password">
+                            <button class="btn btn-outline-secondary co-pw-toggle" type="button" data-target="confirmPassword" aria-label="Show password">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
                     </div>
+                    <script>
+                    document.querySelectorAll('.co-pw-toggle').forEach(function (btn) {
+                        btn.addEventListener('click', function () {
+                            var input = document.getElementById(btn.getAttribute('data-target'));
+                            var icon = btn.querySelector('i');
+                            var show = input.type === 'password';
+                            input.type = show ? 'text' : 'password';
+                            icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+                            btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+                        });
+                    });
+                    </script>
                     <div class="col-12">
                         <button type="submit" class="btn btn-outline-secondary">
                             <i class="bi bi-key me-1"></i>Update Password

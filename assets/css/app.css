@@ -795,3 +795,9 @@ html, body {
 .co-settings-switch .form-check-input {
     flex-shrink: 0;
 }
+
+.co-settings-summary {
+    align-content: center;
+    cursor: pointer;
+    min-height: 44px;
+}

@@ -1,5 +1,5 @@
 -- Import into a new, empty CreativeOps database selected by the operator.
--- MySQL 8.x / InnoDB. Schema and initial values for Phase 2.1.
+-- MySQL 8.x / InnoDB. Schema and initial values through Phase 3.1.
 CREATE TABLE admin_users (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
@@ -30,6 +30,8 @@ CREATE TABLE api_providers (
     service_type VARCHAR(16) NOT NULL,
     base_url VARCHAR(512) NOT NULL DEFAULT '',
     endpoint VARCHAR(255) NOT NULL DEFAULT '',
+    chat_protocol VARCHAR(20) NOT NULL DEFAULT '',
+    models_endpoint VARCHAR(255) NOT NULL DEFAULT '',
     video_endpoint VARCHAR(255) NOT NULL DEFAULT '',
     auth_method VARCHAR(12) NOT NULL,
     auth_name VARCHAR(80) NOT NULL DEFAULT '',
@@ -51,6 +53,9 @@ CREATE TABLE ai_models (
     provider_id INT UNSIGNED NOT NULL,
     name VARCHAR(100) NOT NULL,
     model_code VARCHAR(160) NOT NULL,
+    temperature DECIMAL(3,2) UNSIGNED NULL,
+    max_output_tokens INT UNSIGNED NOT NULL DEFAULT 2500,
+    token_limit_param VARCHAR(24) NOT NULL DEFAULT 'max_tokens',
     input_inr_per_million DECIMAL(14,6) UNSIGNED NULL,
     output_inr_per_million DECIMAL(14,6) UNSIGNED NULL,
     active TINYINT(1) NOT NULL DEFAULT 1,
@@ -144,7 +149,35 @@ INSERT INTO app_settings (setting_key, setting_value) VALUES
     ('render_start', '01:00'), ('render_end', '05:00'), ('temp_retention_hours', '24'),
     ('media_source', 'catalog_and_stock'), ('media_cache_days', '7');
 INSERT INTO brand_settings (id) VALUES (1);
-INSERT INTO api_providers (name, service_type, base_url, endpoint, video_endpoint, auth_method, auth_name) VALUES
-    ('Auvryn Claude', 'script', '', '', '', 'header', 'x-api-key'),
-    ('Sarvam AI', 'tts', 'https://api.sarvam.ai', '/text-to-speech', '', 'header', 'api-subscription-key'),
-    ('Pixabay', 'stock', 'https://pixabay.com', '/api/', '/api/videos/', 'query', 'key');
+INSERT INTO api_providers (name, service_type, base_url, endpoint, chat_protocol, models_endpoint, video_endpoint, auth_method, auth_name) VALUES
+    ('Auvryn Claude', 'script', 'https://auvryn.online/api/v1', '/chat/completions', 'openai_chat', '/models', '', 'bearer', ''),
+    ('Sarvam AI', 'tts', 'https://api.sarvam.ai', '/text-to-speech', '', '', '', 'header', 'api-subscription-key'),
+    ('Pixabay', 'stock', 'https://pixabay.com', '/api/', '', '', '/api/videos/', 'query', 'key');
+CREATE TABLE IF NOT EXISTS script_drafts (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ admin_id INT UNSIGNED NOT NULL,
+ title VARCHAR(120) NOT NULL,
+ approved TINYINT(1) NOT NULL DEFAULT 0,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ INDEX (admin_id, updated_at),
+ FOREIGN KEY (admin_id) REFERENCES admin_users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS script_versions (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ draft_id INT UNSIGNED NOT NULL,
+ content JSON NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX (draft_id,id),
+ FOREIGN KEY (draft_id) REFERENCES script_drafts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS api_usage_logs (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ provider_id INT UNSIGNED NOT NULL,
+ model_id INT UNSIGNED NOT NULL,
+ cost_inr DECIMAL(18,8) UNSIGNED NOT NULL,
+ status VARCHAR(20) NOT NULL DEFAULT 'reserved',
+ prompt_tokens INT UNSIGNED NULL,
+ output_tokens INT UNSIGNED NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX (created_at,provider_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

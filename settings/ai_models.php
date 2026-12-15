@@ -3,13 +3,18 @@ require_once __DIR__ . '/../includes/settings.php';
 $admin = require_admin();
 $db = main_database();
 $providers = available_providers($db, 'script');
-$id = record_id();
+$id = $_SERVER['REQUEST_METHOD'] === 'POST' ? 0 : record_id();
 $error = '';
 
-$config = ['provider_id' => '', 'name' => '', 'model_code' => '', 'input_inr_per_million' => '', 'output_inr_per_million' => '', 'active' => 1];
+$config = [
+    'provider_id' => '', 'name' => '', 'model_code' => '', 'input_inr_per_million' => '',
+    'output_inr_per_million' => '', 'temperature' => null, 'max_output_tokens' => 2500,
+    'token_limit_param' => 'max_tokens', 'active' => 1,
+];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
+    $id = record_id();
     try {
         $values = [
             'provider_id' => (int) setting_choice('provider_id', 'provider', $providers),
@@ -17,6 +22,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'model_code' => setting_text('model_code', 'Provider model ID', 160),
             'input_inr_per_million' => setting_decimal('input_inr_per_million', 'Input price', 0, 99999999, 6),
             'output_inr_per_million' => setting_decimal('output_inr_per_million', 'Output price', 0, 99999999, 6),
+            'temperature' => setting_decimal('temperature', 'Temperature', 0, 2, 2),
+            'max_output_tokens' => setting_integer('max_output_tokens', 'Output token limit', 100, 8000, true) ?? 2500,
+            'token_limit_param' => post_value('token_limit_param') === '' ? 'max_tokens'
+                : setting_choice('token_limit_param', 'token limit field', chat_token_limit_parameters()),
             'active' => checked_setting('active'),
         ];
 
@@ -30,13 +39,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $changed = changed_fields($previous, $values);
             if ($changed) {
-                $save = $db->prepare('UPDATE ai_models SET provider_id = ?, name = ?, model_code = ?, input_inr_per_million = ?, output_inr_per_million = ?, active = ? WHERE id = ?');
+                $save = $db->prepare('UPDATE ai_models SET provider_id = ?, name = ?, model_code = ?, input_inr_per_million = ?,
+                    output_inr_per_million = ?, temperature = ?, max_output_tokens = ?, token_limit_param = ?, active = ? WHERE id = ?');
                 $save->execute(array_merge(array_values($values), [$id]));
             }
             $savedId = $id;
         } else {
-            $save = $db->prepare('INSERT INTO ai_models (provider_id, name, model_code, input_inr_per_million, output_inr_per_million, active)
-                VALUES (?, ?, ?, ?, ?, ?)');
+            $save = $db->prepare('INSERT INTO ai_models (provider_id, name, model_code, input_inr_per_million, output_inr_per_million,
+                temperature, max_output_tokens, token_limit_param, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $save->execute(array_values($values));
             $savedId = (int) $db->lastInsertId();
             $changed = array_keys($values);
@@ -110,6 +120,18 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
                 settings_input('output_inr_per_million', 'Output (INR per 1M Tokens, Optional)', $config['output_inr_per_million'], 'number', 'min="0" max="99999999" step="0.000001"');
                 settings_active((bool) $config['active']);
                 ?>
+                <details class="col-12"<?= $error !== '' ? ' open' : '' ?>>
+                    <summary class="co-settings-summary fw-semibold small">Generation Parameters</summary>
+                    <div class="row g-3 mt-0">
+                        <?php
+                        settings_input('max_output_tokens', 'Output Token Limit', $config['max_output_tokens'], 'number',
+                            'min="100" max="8000" required');
+                        settings_select('token_limit_param', 'Token Limit Field', $config['token_limit_param'], chat_token_limit_parameters());
+                        settings_input('temperature', 'Temperature (Optional)', $config['temperature'], 'number',
+                            'min="0" max="2" step="0.01"', 'Leave blank to use the provider default.');
+                        ?>
+                    </div>
+                </details>
                 <div class="col-12 d-flex flex-wrap gap-2">
                     <button class="btn btn-primary co-btn-primary" type="submit"><i class="bi bi-check2 me-1"></i>Save Model</button>
                     <a class="btn btn-outline-secondary" href="<?= e(app_url('settings/ai_models.php')) ?>">Cancel</a>

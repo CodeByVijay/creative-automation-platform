@@ -33,3 +33,6 @@ Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
 - Keep bootstrap database configuration and encryption keys outside the document root. Rotate encrypted values through approved tools or the admin UI. Never render existing credentials or put them in diagnostics.
 - Validate external URLs on save. Before implementing outbound integrations, validate the resolved addresses at connection time, pin a vetted public address while verifying the original TLS hostname, and disable redirects and proxies. Use simple provider-specific adapters.
 - Check the actual web PHP version and the hosting database authentication plugin. Reuse the isolated headless Chromium environment. Verify Apache denies sensitive paths over HTTP on the hosting configuration in use.
+- Use the existing provider presets and show credential and service fields only when relevant. Keep provider enablement distinct from a live connection test.
+- Keep catalog discovery and reads scoped to approved product objects with direct SELECT grants. Keep inspection credentials encrypted, short-lived, and bound to their connection.
+- Keep model discovery read-only. Require an explicit, single-use approval for AI generation, and use disposable fixtures for verification without sending credentials or briefs to live providers.
