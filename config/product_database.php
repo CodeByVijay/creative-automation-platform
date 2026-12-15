@@ -27,9 +27,65 @@ function product_fields(): array
         'variant_quantity' => 'Variant Quantity',
         'variant_availability' => 'Variant Availability',
         'variant_status' => 'Variant Status',
+        'media_id' => 'Image ID',
+        'media_url' => 'Image URL / File Path',
+        'media_is_primary' => 'Primary Image Flag',
+        'media_sort_order' => 'Sort Order',
+        'media_alt' => 'Alt Text',
+        'media_type' => 'Media Type',
         'attribute_name' => 'Attribute Name',
         'attribute_value' => 'Attribute Value',
     ];
+}
+
+/**
+ * Resolve a product or gallery image path into a safe HTTP(S) URL using image_base_url.
+ */
+function product_resolve_image_url(string $rawPath, string $baseUrl = ''): string
+{
+    $path = trim(str_replace('\\', '/', $rawPath));
+    if ($path === '' || preg_match('/\A(?:javascript|data|vbscript):/i', $path)) {
+        return '';
+    }
+    if (preg_match('#\Ahttps?://#i', $path)) {
+        return $path;
+    }
+    if (strpos($path, '//') === 0) {
+        return 'https:' . $path;
+    }
+
+    $base = trim($baseUrl);
+    if ($base === '') {
+        return '';
+    }
+    $base = rtrim($base, '/');
+    $cleanPath = ltrim($path, '/');
+
+    // Prevent duplicate base URL when stored without scheme (e.g. cdn.example.com/products/img.jpg).
+    $baseNoScheme = ltrim((string) preg_replace('#\Ahttps?://#i', '', $base), '/');
+    if ($baseNoScheme !== '' && stripos($cleanPath, $baseNoScheme . '/') === 0) {
+        $cleanPath = substr($cleanPath, strlen($baseNoScheme) + 1);
+    } else {
+        $basePath = trim((string) parse_url($base, PHP_URL_PATH), '/');
+        if ($basePath !== '' && stripos($cleanPath, $basePath . '/') === 0) {
+            $cleanPath = substr($cleanPath, strlen($basePath) + 1);
+        }
+    }
+
+    $cleanPath = preg_replace('#/+#', '/', $cleanPath);
+    return $cleanPath === '' ? '' : ($base . '/' . ltrim((string) $cleanPath, '/'));
+}
+
+function product_is_truthy_flag($value): bool
+{
+    if (is_bool($value)) {
+        return $value;
+    }
+    if (is_int($value) || is_float($value)) {
+        return (int) $value === 1;
+    }
+    $norm = strtolower(trim((string) $value));
+    return in_array($norm, ['1', 'true', 'yes', 'y', 'on', 'primary'], true);
 }
 
 function product_relationship_types(): array
@@ -625,6 +681,7 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
         return $byTable;
     };
 
+    $baseUrl = (string) ($source['image_base_url'] ?? '');
     $products = [];
     foreach ($primaryRows as $pRow) {
         $byTable = $resolveTree($pRow);
@@ -641,7 +698,13 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
                 $cats = array_values(array_unique(array_filter(array_map(static fn(array $r): string => trim((string) ($r[$col] ?? '')), $rows))));
                 $item[$field] = implode(', ', $cats);
             } elseif ($rows) {
-                $item[$field] = $rows[0][$col] ?? null;
+                $val = $rows[0][$col] ?? null;
+                if ($field === 'image' && $val !== null) {
+                    $resolved = product_resolve_image_url((string) $val, $baseUrl);
+                    $item[$field] = $resolved !== '' ? $resolved : null;
+                } else {
+                    $item[$field] = $val;
+                }
             }
         }
 
@@ -669,7 +732,11 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
                 $vItem = [];
                 foreach ($variantFields as $vf => $shortKey) {
                     if (isset($cfg['mapping'][$vf]) && $cfg['mapping'][$vf][0] === $variantTable) {
-                        $vItem[$shortKey] = $vRow[$cfg['mapping'][$vf][1]] ?? null;
+                        $val = $vRow[$cfg['mapping'][$vf][1]] ?? null;
+                        if ($shortKey === 'image' && $val !== null) {
+                            $val = product_resolve_image_url((string) $val, $baseUrl);
+                        }
+                        $vItem[$shortKey] = $val;
                     }
                 }
                 if ($vItem) {
@@ -681,34 +748,92 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
             $item['variants'] = $variants;
             // Fallback scalar values from first variant if product-level price/sku/image isn't mapped.
             foreach (['price', 'sku', 'image', 'weight', 'quantity', 'availability'] as $fallbackKey) {
-                if (!isset($item[$fallbackKey]) && isset($variants[0][$fallbackKey])) {
+                if (empty($item[$fallbackKey]) && !empty($variants[0][$fallbackKey])) {
                     $item[$fallbackKey] = $variants[0][$fallbackKey];
                 }
             }
         }
 
-        // Media (product image + any variant images)
-        $media = [];
-        if (!empty($item['image'])) {
-            $media[] = (string) $item['image'];
-        }
-        if (isset($cfg['mapping']['image'])) {
-            [$imgTbl, $imgCol] = $cfg['mapping']['image'];
-            foreach ($byTable[$imgTbl] ?? [] as $mRow) {
-                $u = trim((string) ($mRow[$imgCol] ?? ''));
-                if ($u !== '' && !in_array($u, $media, true)) {
-                    $media[] = $u;
+        // Media gallery (dedicated media_* fields, legacy image field, and variant images)
+        $gallery = [];
+        $seenUrls = [];
+        $mediaUrlSpec = $cfg['mapping']['media_url'] ?? ($cfg['mapping']['image'] ?? null);
+        if ($mediaUrlSpec !== null) {
+            [$imgTbl, $imgCol] = $mediaUrlSpec;
+            $idCol = (isset($cfg['mapping']['media_id']) && $cfg['mapping']['media_id'][0] === $imgTbl) ? $cfg['mapping']['media_id'][1] : null;
+            $primaryCol = (isset($cfg['mapping']['media_is_primary']) && $cfg['mapping']['media_is_primary'][0] === $imgTbl) ? $cfg['mapping']['media_is_primary'][1] : null;
+            $sortCol = (isset($cfg['mapping']['media_sort_order']) && $cfg['mapping']['media_sort_order'][0] === $imgTbl) ? $cfg['mapping']['media_sort_order'][1] : null;
+            $altCol = (isset($cfg['mapping']['media_alt']) && $cfg['mapping']['media_alt'][0] === $imgTbl) ? $cfg['mapping']['media_alt'][1] : null;
+            $typeCol = (isset($cfg['mapping']['media_type']) && $cfg['mapping']['media_type'][0] === $imgTbl) ? $cfg['mapping']['media_type'][1] : null;
+
+            foreach (array_values($byTable[$imgTbl] ?? []) as $idx => $mRow) {
+                $resolved = product_resolve_image_url((string) ($mRow[$imgCol] ?? ''), $baseUrl);
+                if ($resolved === '') {
+                    continue;
                 }
+                $gallery[] = [
+                    'id' => $idCol !== null ? ($mRow[$idCol] ?? null) : null,
+                    'url' => $resolved,
+                    'is_primary' => $primaryCol !== null ? product_is_truthy_flag($mRow[$primaryCol] ?? false) : false,
+                    'sort_order' => ($sortCol !== null && is_numeric($mRow[$sortCol] ?? null)) ? (int) $mRow[$sortCol] : $idx,
+                    'alt' => $altCol !== null ? trim((string) ($mRow[$altCol] ?? '')) : '',
+                    'type' => $typeCol !== null ? (trim((string) ($mRow[$typeCol] ?? '')) ?: 'image') : 'image',
+                    '_order' => $idx,
+                ];
             }
+
+            usort($gallery, static function (array $a, array $b): int {
+                if ($a['is_primary'] !== $b['is_primary']) {
+                    return $a['is_primary'] ? -1 : 1;
+                }
+                if ($a['sort_order'] !== $b['sort_order']) {
+                    return $a['sort_order'] <=> $b['sort_order'];
+                }
+                return $a['_order'] <=> $b['_order'];
+            });
         }
+
+        $dedupedGallery = [];
+        foreach ($gallery as $gItem) {
+            if (isset($seenUrls[$gItem['url']])) {
+                continue;
+            }
+            $seenUrls[$gItem['url']] = true;
+            unset($gItem['_order']);
+            $dedupedGallery[] = $gItem;
+        }
+        // Include fallback scalar image if mapped on a different table than media_url
+        if (!empty($item['image']) && !isset($seenUrls[(string) $item['image']])) {
+            $u = (string) $item['image'];
+            $seenUrls[$u] = true;
+            $dedupedGallery[] = [
+                'id' => null,
+                'url' => $u,
+                'is_primary' => empty($dedupedGallery),
+                'sort_order' => count($dedupedGallery),
+                'alt' => '',
+                'type' => 'image',
+            ];
+        }
+        // Include variant images
         foreach ($variants as $v) {
             $u = trim((string) ($v['image'] ?? ''));
-            if ($u !== '' && !in_array($u, $media, true)) {
-                $media[] = $u;
+            if ($u !== '' && !isset($seenUrls[$u])) {
+                $seenUrls[$u] = true;
+                $dedupedGallery[] = [
+                    'id' => null,
+                    'url' => $u,
+                    'is_primary' => false,
+                    'sort_order' => count($dedupedGallery),
+                    'alt' => (string) ($v['name'] ?? ''),
+                    'type' => 'image',
+                ];
             }
         }
-        if ($media) {
-            $item['media'] = $media;
+        if ($dedupedGallery) {
+            $item['image'] = $dedupedGallery[0]['url'];
+            $item['gallery'] = $dedupedGallery;
+            $item['media'] = array_column($dedupedGallery, 'url');
         }
 
         // Attributes
@@ -791,5 +916,26 @@ function product_catalog(array $source, int $limit = 50, ?PDO $productDb = null,
     }
     $query->bindValue(count($onlyIds) + 1, $limit, PDO::PARAM_INT);
     $query->execute();
-    return $query->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $query->fetchAll(PDO::FETCH_ASSOC);
+    $baseUrl = (string) ($source['image_base_url'] ?? '');
+    foreach ($rows as &$row) {
+        $rawImg = (string) ($row['media_url'] ?? $row['image'] ?? '');
+        $resolved = product_resolve_image_url($rawImg, $baseUrl);
+        if ($resolved !== '') {
+            $row['image'] = $resolved;
+            $row['media'] = [$resolved];
+            $row['gallery'] = [[
+                'id' => $row['media_id'] ?? null,
+                'url' => $resolved,
+                'is_primary' => true,
+                'sort_order' => 0,
+                'alt' => trim((string) ($row['media_alt'] ?? '')),
+                'type' => trim((string) ($row['media_type'] ?? '')) ?: 'image',
+            ]];
+        } else {
+            $row['image'] = null;
+        }
+    }
+    unset($row);
+    return $rows;
 }

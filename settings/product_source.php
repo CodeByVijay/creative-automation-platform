@@ -396,7 +396,8 @@ if ($catalogStatusError !== '') {
 }
 
 $activeTablesForMapping = array_values(array_unique(array_filter(array_merge([$form['source_name']], $selectedRelated))));
-$coreFields = ['id', 'name', 'description', 'category', 'sku', 'price', 'image', 'weight', 'quantity', 'availability', 'status'];
+$coreFields = ['id', 'name', 'description', 'category', 'sku', 'price', 'weight', 'quantity', 'availability', 'status'];
+$mediaFields = ['image', 'media_id', 'media_url', 'media_is_primary', 'media_sort_order', 'media_alt', 'media_type'];
 $variantFields = ['variant_name', 'variant_sku', 'variant_price', 'variant_image', 'variant_weight', 'variant_quantity', 'variant_availability', 'variant_status'];
 $attributeFields = ['attribute_name', 'attribute_value'];
 
@@ -629,6 +630,7 @@ if ($grantMode === 'database'): ?>
                 echo '</div></div>';
             };
             $renderFieldGroup('Core Product Fields', $coreFields);
+            $renderFieldGroup('Media / Image Fields (Optional)', $mediaFields);
             $renderFieldGroup('Variant Fields (Optional)', $variantFields);
             $renderFieldGroup('Attribute Fields (Optional)', $attributeFields);
             ?>
@@ -728,13 +730,18 @@ if ($grantMode === 'database'): ?>
                                 <td><?= e((string) ($row['price'] ?? '—')) ?></td>
                                 <td><?= e(trim(($row['status'] ?? '') . ' ' . ($row['availability'] ?? '')) ?: '—') ?></td>
                                 <td>
+                                    <?php if (!empty($row['gallery'])): ?>
+                                        <span class="badge text-bg-light border"><?= count($row['gallery']) ?> image(s)</span>
+                                    <?php elseif (!empty($row['image'])): ?>
+                                        <span class="badge text-bg-light border">1 image</span>
+                                    <?php endif; ?>
                                     <?php if (!empty($row['variants'])): ?>
                                         <span class="badge text-bg-light border"><?= count($row['variants']) ?> variant(s)</span>
                                     <?php endif; ?>
                                     <?php if (!empty($row['attributes'])): ?>
                                         <span class="badge text-bg-light border"><?= count($row['attributes']) ?> attr(s)</span>
                                     <?php endif; ?>
-                                    <?php if (empty($row['variants']) && empty($row['attributes'])): ?>—<?php endif; ?>
+                                    <?php if (empty($row['gallery']) && empty($row['image']) && empty($row['variants']) && empty($row['attributes'])): ?>—<?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

@@ -2,6 +2,14 @@
 
 **Current phase** Phase 3.1 AI Script and Storyboard Generation (plus Simplified Project-Local Configuration & Deployment), updated 15 December 2026.
 
+## Product Library Image & Dynamic Media Mapping Fix
+
+- **Root Cause**: `libraries/products.php` never rendered an `<img>` element or read `$product['image']` / `$product['media']`, and `config/product_database.php` (`product_catalog()` / `product_catalog_multi()`) returned raw relative `file_path` values without resolving them against `product_source_config.image_base_url` or ordering by primary flag / sort order.
+- **Dynamic Media Mapping (`config/product_database.php`, `settings/product_source.php`)**: Added optional media mapping fields (`media_id`, `media_url`, `media_is_primary`, `media_sort_order`, `media_alt`, `media_type`) in a dedicated **Media / Image Fields (Optional)** section alongside legacy `image` (preserving existing saved mappings).
+- **URL Resolution & Gallery Sequencing (`config/product_database.php`)**: Added `product_resolve_image_url()` and `product_is_truthy_flag()` to preserve absolute HTTP(S) URLs, resolve relative paths against `image_base_url` without duplicate slashes or duplicate base URLs, prioritize `media_is_primary` then `media_sort_order`, fall back to the first valid image, and return structured `gallery` + `media` arrays for both multi-table and single-table catalogs.
+- **Product Library UI & Wizard (`libraries/products.php`, `videos/create.php`)**: Upgraded Product Library cards with lazy-loaded primary images, graceful missing/broken image fallbacks, image & variant count badges, truncated descriptions, client-side search & category filtering, a **View Details** modal (full description, interactive thumbnail gallery, variants table, attributes), and click-to-zoom image preview. Exposed `data-image` and `data-media` on `#productSelection` options in `videos/create.php`.
+- **Verification**: Tested against disposable MySQL 8.0.46 (`ecommerce_test` with `SELECT`-only `catalog_ro` grant, 4 products, 2 variants/product, 4 gallery images/product, mixed relative/absolute/duplicate-prefix URLs, and legacy `image` mapping) and headless Chromium across 1440px, 768px, and 375px with zero console errors and zero horizontal overflow. PHP lint passed on all modified files. No Studio database schema upgrade is required.
+
 ## Bulk Model Import and Product Source Drafts
 
 - Reproduced the original MariaDB browser submission. One model saved, and two returned HTTP 503 with `PDOException`, SQLSTATE `42000` and driver error `1064`. The native PDO failure occurred on the provider lookup's `FOR SHARE` before the model insert was prepared. Replaced it with `LOCK IN SHARE MODE` and added per-model savepoints covering the insert and audit entry.

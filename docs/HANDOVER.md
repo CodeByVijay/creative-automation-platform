@@ -1,5 +1,11 @@
 # Agent Handover
 
+## Product Library Images & Dynamic Media Mapping
+
+- `config/product_database.php` resolves all product, gallery, and variant image paths via `product_resolve_image_url()` using `image_base_url`, orders galleries by `media_is_primary` then `media_sort_order`, and returns `image`, `media[]`, and `gallery[]` on each product (supporting both legacy `image` mappings and new `media_*` mappings without requiring a Studio DB schema upgrade).
+- `settings/product_source.php` includes a **Media / Image Fields (Optional)** section for mapping `image`, `media_id`, `media_url`, `media_is_primary`, `media_sort_order`, `media_alt`, and `media_type`.
+- `libraries/products.php` renders primary images with lazy loading and error fallback, image/variant badges, search & category filtering, a **View Details** modal with gallery/variants/attributes, and a click-to-preview lightbox. `videos/create.php` exposes `data-image` and `data-media` on `#productSelection` options.
+
 ## Bulk Model Import and Product Source Drafts
 
 - The bulk-only provider locking read used `FOR SHARE`, which MariaDB 10.11 rejected during native PDO preparation with SQLSTATE `42000` and driver error `1064` near `SHARE`. The original one-model form saved successfully because it bypassed that read. `LOCK IN SHARE MODE` preserves the provider lock on MySQL and MariaDB. Each bulk insert and its audit entry share a savepoint. A duplicate provider/model pair is skipped, and the listing reports imported, skipped and failed counts.

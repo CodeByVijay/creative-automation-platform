@@ -215,7 +215,9 @@ include __DIR__ . '/../includes/header.php';
                         <?php if ($products): ?>
                             <select class="form-select" id="productSelection" multiple size="3" aria-describedby="productSelectionHelp">
                                 <?php foreach ($products as $product): ?>
-                                    <option value="<?= e((string) $product['id']) ?>"><?= e((string) $product['name']) ?></option>
+                                    <option value="<?= e((string) $product['id']) ?>"
+                                        data-image="<?= e((string) ($product['image'] ?? '')) ?>"
+                                        data-media="<?= e(json_encode($product['media'] ?? [], JSON_INVALID_UTF8_SUBSTITUTE)) ?>"><?= e((string) $product['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                             <div id="productSelectionHelp" class="form-text">Choose up to five. On desktop, hold Ctrl or Command to select more than one.</div>
