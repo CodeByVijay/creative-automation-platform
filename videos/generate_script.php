@@ -41,7 +41,15 @@ try {
         $request['payload']['messages'][1]['content'] .= "\nScene to revise: " . $scene;
     }
     $usage = reserve_script_usage($db, $providerId, setting_integer('model_id', 'AI model', 1, 4294967295), $request['payload']);
-    $response = chat_request($provider, $provider['endpoint'], $request['payload']);
+    try {
+        $response = chat_request($provider, $provider['endpoint'], $request['payload']);
+    } catch (ChatProviderError $exception) {
+        fail_script_usage($db, $usage, $exception->uncertain);
+        throw $exception;
+    } catch (Throwable $exception) {
+        fail_script_usage($db, $usage, true);
+        throw $exception;
+    }
     settle_script_usage($db, $usage, $response);
     $generated = read_generated_storyboard($response, $sceneDuration ?? $request['duration'], $sceneDuration === null ? 2 : 1);
     if ($sceneDuration !== null && count($generated['scenes']) !== 1) {

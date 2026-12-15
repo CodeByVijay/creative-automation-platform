@@ -2,6 +2,18 @@
 
 **Current phase** Phase 3.1 AI Script and Storyboard Generation (plus Simplified Project-Local Configuration & Deployment), updated 15 December 2026.
 
+## Script Generation Diagnostics & Usage Status Reconciliation
+
+- **Root Cause**:
+  1. `videos/generate_script.php` caught `ChatProviderError` / `Throwable` after `reserve_script_usage()` without updating the `api_usage_logs` row, leaving failed or timed-out requests permanently in `status = 'reserved'` with `NULL` tokens.
+  2. `integrations/openai_chat.php` (`chat_request()`) discarded HTTP status codes and provider error messages on `>= 500` responses (always throwing `"The provider is temporarily unavailable."`) and logged neither HTTP errors, cURL errors, nor JSON decode errors.
+  3. `read_generated_storyboard()` in `includes/script_generation.php` rejected `finish_reason: "end_turn"` returned by Claude-compatible gateways.
+- **Fixes (`integrations/openai_chat.php`, `includes/script_generation.php`, `videos/generate_script.php`, `settings/api_usage.php`)**:
+  - Added `ChatProviderError::$httpStatus` and `$uncertain`, `chat_sanitize_provider_message()`, and `chat_extract_error_message()` to log safe diagnostics (`provider_id`, `path`, `status`/`errno`, sanitized message) to `error_log()` without exposing secrets, and surface meaningful sanitized errors (HTTP status + provider error message) to the UI.
+  - Added `fail_script_usage()` in `includes/script_generation.php` and wrapped `chat_request()` in `videos/generate_script.php` so confirmed failures record `status = 'failed'` (`cost_inr = 0`, `tokens = NULL`), timeouts/unreadable responses record `status = 'uncertain'` (`tokens = NULL`), and successful responses record `measured` or `estimated` (never recording unknown tokens as `0`). Excluded `status = 'failed'` from budget sums.
+  - Accepted `end_turn` in `read_generated_storyboard()`.
+- **Verification**: PHP 8.3 lint passed on all 4 modified files. Disposable MySQL 8.0.46 tests verified `measured`, `estimated`, `failed`, and `uncertain` status transitions with zero-priced models, secret redaction in `chat_sanitize_provider_message()`, `end_turn` storyboard parsing, and malformed storyboard rejection. Live Auvryn gateway POST `/chat/completions` remains to be verified in production.
+
 ## Global Select2, Product Library & Product Source UI/UX
 
 - **Product Card Badge Root Cause & Fix (`libraries/products.php`, `assets/css/app.css`)**: Bootstrap's `.ratio > *` rule forces `width: 100%; height: 100%; left: 0; top: 0;` on every direct child, stretching the top-right flex badge container and its `.badge` children into full-height vertical strips. Replaced `.ratio` on product media with `.co-product-media` (`aspect-ratio: 1 / 1`, `object-fit: contain`) and `.co-product-badges` (`height: auto`, `align-items: flex-start`), keeping badges compact in the top-right corner.

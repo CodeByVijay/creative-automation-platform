@@ -140,9 +140,9 @@ function campaign_script_request(PDO $db, int $providerId): array
 function read_generated_storyboard(array $response, int $duration, int $minimumScenes = 2): array
 {
     $choice = $response['choices'][0] ?? [];
-    $finish = $choice['finish_reason'] ?? 'stop';
-    if ($finish !== 'stop') {
-        throw new ChatProviderError($finish === 'length'
+    $finish = strtolower((string) ($choice['finish_reason'] ?? 'stop'));
+    if (!in_array($finish, ['stop', 'end_turn', ''], true)) {
+        throw new ChatProviderError($finish === 'length' || $finish === 'max_tokens'
             ? 'The provider stopped before finishing. Review the model output token limit.'
             : 'The provider could not complete this script. Review the brief or choose a different model.');
     }
@@ -206,13 +206,13 @@ function reserve_script_usage(PDO $db, int $providerId, int $modelId, array $pay
         $settings = app_settings($db);
         $now = new DateTimeImmutable('now', new DateTimeZone($settings['timezone']));
         $utc = new DateTimeZone('UTC');
-        $query = $db->prepare('SELECT COALESCE(SUM(cost_inr),0) FROM api_usage_logs WHERE created_at >= ?');
+        $query = $db->prepare("SELECT COALESCE(SUM(cost_inr),0) FROM api_usage_logs WHERE created_at >= ? AND status <> 'failed'");
         $query->execute([$now->modify('first day of this month')->setTime(0,0)->setTimezone($utc)->format('Y-m-d H:i:s')]);
         if ((float) $monthlyBudget <= 0 || $query->fetchColumn() + $estimate > (float) $monthlyBudget) {
             throw new InvalidArgumentException('The estimated request would exceed the monthly API budget.');
         }
         if ($rates['daily_budget_inr'] !== null) {
-            $query = $db->prepare('SELECT COALESCE(SUM(cost_inr),0) FROM api_usage_logs WHERE created_at >= ? AND provider_id = ?');
+            $query = $db->prepare("SELECT COALESCE(SUM(cost_inr),0) FROM api_usage_logs WHERE created_at >= ? AND provider_id = ? AND status <> 'failed'");
             $query->execute([$now->setTime(0,0)->setTimezone($utc)->format('Y-m-d H:i:s'), $providerId]);
             if ((float) $rates['daily_budget_inr'] <= 0 || $query->fetchColumn() + $estimate > (float) $rates['daily_budget_inr']) {
                 throw new InvalidArgumentException('The estimated request would exceed this provider’s daily budget.');
@@ -239,4 +239,13 @@ function settle_script_usage(PDO $db, array $record, array $response): void
     $cost = ($input * $record['rates']['input_inr_per_million'] + $output * $record['rates']['output_inr_per_million']) / 1000000;
     $db->prepare("UPDATE api_usage_logs SET status='measured', cost_inr=?, prompt_tokens=?, output_tokens=? WHERE id=?")
         ->execute([number_format($cost,8,'.',''),$input,$output,$record['id']]);
+}
+
+function fail_script_usage(PDO $db, array $record, bool $uncertain = false): void
+{
+    if ($uncertain) {
+        $db->prepare("UPDATE api_usage_logs SET status='uncertain', prompt_tokens=NULL, output_tokens=NULL WHERE id=?")->execute([$record['id']]);
+        return;
+    }
+    $db->prepare("UPDATE api_usage_logs SET status='failed', cost_inr=0, prompt_tokens=NULL, output_tokens=NULL WHERE id=?")->execute([$record['id']]);
 }

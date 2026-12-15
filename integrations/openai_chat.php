@@ -7,10 +7,55 @@ require_once __DIR__ . '/../includes/settings.php';
 
 class ChatProviderError extends RuntimeException
 {
+    public int $httpStatus = 0;
+    public bool $uncertain = false;
+
+    public function __construct(string $message = '', int $httpStatus = 0, bool $uncertain = false, ?Throwable $previous = null)
+    {
+        parent::__construct($message, 0, $previous);
+        $this->httpStatus = $httpStatus;
+        $this->uncertain = $uncertain;
+    }
 }
 
 class ChatModelListUnsupported extends ChatProviderError
 {
+}
+
+function chat_sanitize_provider_message(string $raw, array $credentials = []): string
+{
+    $text = trim(strip_tags($raw));
+    $text = (string) preg_replace('/[\x00-\x1f\x7f]+/', ' ', $text);
+    foreach ($credentials as $secret) {
+        if ($secret !== '') {
+            $text = str_ireplace($secret, '[redacted]', $text);
+        }
+    }
+    $text = (string) preg_replace('/Bearer\s+[A-Za-z0-9._~+\/-]+=*/i', 'Bearer [redacted]', $text);
+    $text = trim((string) preg_replace('/\s+/', ' ', $text));
+    if (mb_strlen($text, 'UTF-8') > 180) {
+        $text = rtrim(mb_substr($text, 0, 177, 'UTF-8')) . '...';
+    }
+    return $text;
+}
+
+function chat_extract_error_message($decoded): string
+{
+    if (!is_array($decoded)) {
+        return '';
+    }
+    $candidates = [
+        $decoded['error']['message'] ?? null,
+        is_string($decoded['error'] ?? null) ? $decoded['error'] : null,
+        $decoded['message'] ?? null,
+        $decoded['detail'] ?? null,
+    ];
+    foreach ($candidates as $candidate) {
+        if (is_string($candidate) && trim($candidate) !== '') {
+            return trim($candidate);
+        }
+    }
+    return '';
 }
 
 function chat_provider(PDO $db, int $id, bool $enabled = true, bool $lock = false): array
@@ -131,49 +176,57 @@ function chat_request(array $provider, string $path, ?array $payload = null): ar
     }
     $ok = curl_exec($curl);
     $number = curl_errno($curl);
+    $curlError = $ok === false ? curl_error($curl) : '';
     $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
     unset($curl);
 
     if ($ok === false) {
         if ($tooLarge) {
-            throw new ChatProviderError('The provider response was too large.');
+            error_log(sprintf('CreativeOps chat_request response too large (provider_id=%d path=%s).', (int) ($provider['id'] ?? 0), $path));
+            throw new ChatProviderError('The provider response was too large.', 0, true);
         }
-        throw new ChatProviderError($number === CURLE_OPERATION_TIMEDOUT
-            ? 'The provider timed out. Check the provider before retrying.'
-            : 'The provider could not be reached securely. Check the URL and provider availability.');
+        $safeCurlErr = chat_sanitize_provider_message($curlError, $credentials);
+        error_log(sprintf('CreativeOps chat_request cURL error (provider_id=%d path=%s errno=%d error=%s).', (int) ($provider['id'] ?? 0), $path, $number, $safeCurlErr));
+        if ($number === CURLE_OPERATION_TIMEDOUT) {
+            throw new ChatProviderError('The provider timed out after ' . $timeout . 's. Check the provider or increase Request Timeout in Provider Settings.', 0, true);
+        }
+        throw new ChatProviderError('The provider could not be reached securely' . ($safeCurlErr !== '' ? ' (' . $safeCurlErr . ')' : '') . '. Check the URL and provider availability.', 0, false);
     }
     $result = json_decode($response, true, 32);
     if ($status < 200 || $status >= 300) {
+        $safeProviderMsg = chat_sanitize_provider_message(chat_extract_error_message($result), $credentials);
+        error_log(sprintf('CreativeOps chat_request HTTP error (provider_id=%d path=%s status=%d message=%s).', (int) ($provider['id'] ?? 0), $path, $status, $safeProviderMsg));
         if ($status === 401 || $status === 403) {
-            throw new ChatProviderError('The provider rejected authentication. Check the API key and account access.');
+            throw new ChatProviderError('The provider rejected authentication (HTTP ' . $status . '). Check the API key and account access.', $status, false);
         }
         if ($status === 429) {
-            throw new ChatProviderError('The provider rate limit was reached. Wait before retrying.');
+            throw new ChatProviderError('The provider rate limit was reached (HTTP 429). Wait before retrying.', $status, false);
         }
         if ($status === 402) {
-            throw new ChatProviderError('The provider rejected the request because of account billing or limits.');
+            throw new ChatProviderError('The provider rejected the request because of account billing or limits (HTTP 402).', $status, false);
         }
         if (in_array($result['error']['code'] ?? '', ['model_not_found', 'invalid_model', 'unsupported_model'], true)) {
-            throw new ChatProviderError('The provider does not recognize the selected model or your account cannot use it.');
+            throw new ChatProviderError('The provider does not recognize the selected model or your account cannot use it' . ($safeProviderMsg !== '' ? ' (' . $safeProviderMsg . ')' : '.'), $status, false);
         }
         if ($payload === null && in_array($status, [404, 405, 501], true)) {
-            throw new ChatModelListUnsupported('The model list endpoint is unavailable. Check its path or leave it blank if your provider does not support discovery.');
+            throw new ChatModelListUnsupported('The model list endpoint is unavailable. Check its path or leave it blank if your provider does not support discovery.', $status, false);
         }
         if ($status >= 500) {
-            throw new ChatProviderError('The provider is temporarily unavailable.');
+            throw new ChatProviderError('The provider returned an error (HTTP ' . $status . ')' . ($safeProviderMsg !== '' ? ': ' . $safeProviderMsg : '. The provider is temporarily unavailable.'), $status, false);
         }
         if ($status >= 300 && $status < 400) {
-            throw new ChatProviderError('The provider redirected the request. Save its direct HTTPS URL.');
+            throw new ChatProviderError('The provider redirected the request (HTTP ' . $status . '). Save its direct HTTPS URL.', $status, false);
         }
         if ($status === 404 || $status === 405) {
-            throw new ChatProviderError('The provider could not find the chat endpoint or model. Check both saved values.');
+            throw new ChatProviderError('The provider could not find the chat endpoint or model (HTTP ' . $status . '). Check both saved values.', $status, false);
         }
         throw new ChatProviderError($payload === null
             ? 'The provider rejected the model list request (HTTP ' . $status . '). Check the saved path and account access.'
-            : 'The provider rejected the request. Check the saved model and supported parameters.');
+            : 'The provider rejected the request (HTTP ' . $status . ')' . ($safeProviderMsg !== '' ? ': ' . $safeProviderMsg : '. Check the saved model and supported parameters.'), $status, false);
     }
     if (!is_array($result)) {
-        throw new ChatProviderError('The provider returned an unreadable response.');
+        error_log(sprintf('CreativeOps chat_request invalid JSON (provider_id=%d path=%s status=%d json_error=%s).', (int) ($provider['id'] ?? 0), $path, $status, json_last_error_msg()));
+        throw new ChatProviderError('The provider returned an unreadable JSON response.', $status, true);
     }
     $content = $result['choices'][0]['message']['content'] ?? null;
     if ($payload !== null && $key !== '' && is_string($content) && strpos($content, $key) !== false) {

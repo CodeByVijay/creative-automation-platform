@@ -5,7 +5,7 @@ $db = main_database();
 $settings = app_settings($db);
 $now = new DateTimeImmutable('now', new DateTimeZone($settings['timezone']));
 $month = $now->modify('first day of this month')->setTime(0, 0)->setTimezone(new DateTimeZone('UTC'));
-$totals = $db->prepare("SELECT COALESCE(SUM(cost_inr),0) AS total,
+$totals = $db->prepare("SELECT COALESCE(SUM(CASE WHEN status <> 'failed' THEN cost_inr ELSE 0 END),0) AS total,
     COALESCE(SUM(CASE WHEN status='measured' THEN cost_inr ELSE 0 END),0) AS measured
     FROM api_usage_logs WHERE created_at >= ?");
 $totals->execute([$month->format('Y-m-d H:i:s')]);

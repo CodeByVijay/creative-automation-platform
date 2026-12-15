@@ -1,5 +1,11 @@
 # Agent Handover
 
+## Script Generation Diagnostics & Usage Reconciliation
+
+- `videos/generate_script.php` now reconciles `api_usage_logs` on failures via `fail_script_usage()`: confirmed HTTP/network rejections become `status = 'failed'` (`cost_inr = 0`, `tokens = NULL`), and timeouts/unreadable responses become `status = 'uncertain'` (`tokens = NULL`). Budget queries in `includes/script_generation.php` and `settings/api_usage.php` exclude `status = 'failed'`.
+- `integrations/openai_chat.php` logs sanitized HTTP status, cURL error, and JSON parse errors to `error_log()` (never logging keys/headers/briefs) and surfaces sanitized HTTP status + provider error messages instead of a generic unavailable message.
+- `read_generated_storyboard()` accepts both `stop` and `end_turn` `finish_reason` values.
+
 ## Global Select2, Product Library & Product Source UI/UX
 
 - **Local Select2 4.0.13**: Bundled in `assets/vendor/select2/` and initialized globally via `CreativeOps.initSelect2(container)` in `assets/js/app.js`. Controls with `<= 2` options remain native unless `data-select2="true"` is set; use `.no-select2` or `data-select2="false"` to opt out. Call `CreativeOps.initSelect2($row)` after adding dynamic rows and `.trigger('change.select2')` after programmatic `.val()` or `<option>` updates.
