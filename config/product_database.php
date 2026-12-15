@@ -568,7 +568,7 @@ function product_build_where_clauses(array $filters, string $table): array
     return [$sql, $params];
 }
 
-function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, array $onlyIds = []): array
+function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, array $onlyIds = [], int $offset = 0): array
 {
     $cfg = product_validate_multi_config($productDb, $source);
     $primaryTable = $cfg['primary_table'];
@@ -601,14 +601,15 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
     if ($whereSql) {
         $sql .= ' WHERE ' . implode(' AND ', $whereSql);
     }
-    $sql .= ' ORDER BY `' . $primaryKey . '` LIMIT ?';
+    $sql .= ' ORDER BY `' . $primaryKey . '` LIMIT ? OFFSET ?';
 
     $stmt = $productDb->prepare($sql);
     $idx = 1;
     foreach ($whereParams as $param) {
         $stmt->bindValue($idx++, $param, PDO::PARAM_STR);
     }
-    $stmt->bindValue($idx, $limit, PDO::PARAM_INT);
+    $stmt->bindValue($idx++, max(1, $limit), PDO::PARAM_INT);
+    $stmt->bindValue($idx, max(0, $offset), PDO::PARAM_INT);
     $stmt->execute();
     $primaryRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     if (!$primaryRows) {
@@ -898,11 +899,36 @@ function product_select(PDO $productDb, array $source): string
     return 'SELECT ' . implode(', ', $select) . ' FROM `' . $source['source_name'] . '`';
 }
 
-function product_catalog(array $source, int $limit = 50, ?PDO $productDb = null, array $onlyIds = []): array
+function product_catalog_count(array $source, ?PDO $productDb = null): int
 {
     $productDb = $productDb ?? connect_product_database($source);
     if (product_decode_relation_config($source['relation_config'] ?? null) !== null) {
-        return product_catalog_multi($productDb, $source, $limit, $onlyIds);
+        $cfg = product_validate_multi_config($productDb, $source);
+        $primaryTable = $cfg['primary_table'];
+        [$whereSql, $whereParams] = product_build_where_clauses($cfg['filters'], $primaryTable);
+        $sql = 'SELECT COUNT(*) FROM `' . $primaryTable . '`';
+        if ($whereSql) {
+            $sql .= ' WHERE ' . implode(' AND ', $whereSql);
+        }
+        $stmt = $productDb->prepare($sql);
+        foreach ($whereParams as $i => $param) {
+            $stmt->bindValue($i + 1, $param, PDO::PARAM_STR);
+        }
+        $stmt->execute();
+        return (int) $stmt->fetchColumn();
+    }
+
+    $sql = product_select($productDb, $source);
+    $stmt = $productDb->prepare('SELECT COUNT(*) FROM (' . $sql . ') AS catalog');
+    $stmt->execute();
+    return (int) $stmt->fetchColumn();
+}
+
+function product_catalog(array $source, int $limit = 50, ?PDO $productDb = null, array $onlyIds = [], int $offset = 0): array
+{
+    $productDb = $productDb ?? connect_product_database($source);
+    if (product_decode_relation_config($source['relation_config'] ?? null) !== null) {
+        return product_catalog_multi($productDb, $source, $limit, $onlyIds, $offset);
     }
 
     $sql = product_select($productDb, $source);
@@ -910,11 +936,12 @@ function product_catalog(array $source, int $limit = 50, ?PDO $productDb = null,
         $placeholders = implode(', ', array_fill(0, count($onlyIds), '?'));
         $sql = 'SELECT * FROM (' . $sql . ') AS catalog WHERE `id` IN (' . $placeholders . ')';
     }
-    $query = $productDb->prepare($sql . ' ORDER BY `id` LIMIT ?');
+    $query = $productDb->prepare($sql . ' ORDER BY `id` LIMIT ? OFFSET ?');
     foreach (array_values($onlyIds) as $index => $id) {
         $query->bindValue($index + 1, $id, PDO::PARAM_STR);
     }
-    $query->bindValue(count($onlyIds) + 1, $limit, PDO::PARAM_INT);
+    $query->bindValue(count($onlyIds) + 1, max(1, $limit), PDO::PARAM_INT);
+    $query->bindValue(count($onlyIds) + 2, max(0, $offset), PDO::PARAM_INT);
     $query->execute();
     $rows = $query->fetchAll(PDO::FETCH_ASSOC);
     $baseUrl = (string) ($source['image_base_url'] ?? '');

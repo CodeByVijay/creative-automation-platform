@@ -4,17 +4,27 @@ require_admin();
 $db = main_database();
 $source = product_source($db);
 $products = [];
+$totalProducts = 0;
+$perPage = 24;
+$page = max(1, (int) ($_GET['page'] ?? 1));
+$totalPages = 1;
 $unavailable = false;
+
 if (!empty($source['active'])) {
     try {
-        $products = product_catalog($source);
+        $totalProducts = product_catalog_count($source);
+        $totalPages = max(1, (int) ceil($totalProducts / $perPage));
+        if ($page > $totalPages) {
+            $page = $totalPages;
+        }
+        $offset = ($page - 1) * $perPage;
+        $products = product_catalog($source, $perPage, null, [], $offset);
     } catch (Throwable $error) {
         $unavailable = true;
         error_log('CreativeOps product catalog unavailable.');
     }
 }
 
-// Collect unique categories for the filter dropdown.
 $categories = [];
 foreach ($products as $p) {
     $rawCat = trim((string) ($p['category'] ?? ''));
@@ -29,7 +39,48 @@ foreach ($products as $p) {
 }
 sort($categories, SORT_NATURAL | SORT_FLAG_CASE);
 
-$shortDescription = static function (string $text, int $limit = 110): string {
+$formatPrice = static function ($value): string {
+    $raw = trim((string) ($value ?? ''));
+    if ($raw === '') {
+        return '—';
+    }
+    if (is_numeric($raw)) {
+        return '₹' . number_format((float) $raw, 2);
+    }
+    return $raw;
+};
+
+$formatStatus = static function ($value): string {
+    $raw = trim((string) ($value ?? ''));
+    if ($raw === '') {
+        return '—';
+    }
+    $norm = strtolower($raw);
+    $map = [
+        '1' => 'Active',
+        'true' => 'Active',
+        'active' => 'Active',
+        'published' => 'Published',
+        'enabled' => 'Enabled',
+        '0' => 'Inactive',
+        'false' => 'Inactive',
+        'inactive' => 'Inactive',
+        'draft' => 'Draft',
+        'archived' => 'Archived',
+        'disabled' => 'Disabled',
+        'in_stock' => 'In Stock',
+        'instock' => 'In Stock',
+        'out_of_stock' => 'Out of Stock',
+        'outofstock' => 'Out of Stock',
+        'low_stock' => 'Low Stock',
+        'preorder' => 'Pre-Order',
+        'available' => 'Available',
+        'unavailable' => 'Unavailable',
+    ];
+    return $map[$norm] ?? ucwords(str_replace('_', ' ', $raw));
+};
+
+$shortDescription = static function (string $text, int $limit = 95): string {
     $clean = trim((string) preg_replace('/\s+/u', ' ', strip_tags($text)));
     if ($clean === '' || mb_strlen($clean, 'UTF-8') <= $limit) {
         return $clean;
@@ -43,10 +94,10 @@ $activePage = 'lib_products';
 include __DIR__ . '/../includes/header.php';
 ?>
 <div class="alert alert-light border small d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
-    <div><i class="bi bi-database-lock text-primary me-1"></i><strong>Read-Only Catalog</strong></div>
+    <div><i class="bi bi-database-lock text-primary me-1" aria-hidden="true"></i><strong>Read-Only Catalog</strong></div>
     <a class="btn btn-sm btn-outline-secondary" href="<?= e(app_url('settings/product_source.php')) ?>">Product Source Settings</a>
 </div>
-<?php if ($unavailable || !$products): ?>
+<?php if ($unavailable || (!$products && $totalProducts === 0)): ?>
     <div class="co-card"><div class="co-card-body">
         <?php
         if (empty($source['active'])) {
@@ -65,11 +116,11 @@ include __DIR__ . '/../includes/header.php';
                 <div class="col-12 col-md-7">
                     <div class="input-group">
                         <span class="input-group-text bg-white"><i class="bi bi-search text-muted" aria-hidden="true"></i></span>
-                        <input type="search" id="productSearchInput" class="form-control" placeholder="Search products by name, SKU, or description..." aria-label="Search products">
+                        <input type="search" id="productSearchInput" class="form-control" placeholder="Search products on this page by name, SKU, or description..." aria-label="Search products">
                     </div>
                 </div>
                 <div class="col-12 col-md-5">
-                    <select id="productCategoryFilter" class="form-select" aria-label="Filter by category">
+                    <select id="productCategoryFilter" class="form-select" data-select2="true" aria-label="Filter by category">
                         <option value="">All Categories</option>
                         <?php foreach ($categories as $cat): ?>
                             <option value="<?= e($cat) ?>"><?= e($cat) ?></option>
@@ -82,34 +133,51 @@ include __DIR__ . '/../includes/header.php';
 
     <div class="co-card">
         <div class="co-card-header flex-wrap gap-2">
-            <h2 class="h6 fw-bold mb-0">Catalog Products (<span id="visibleProductCount"><?= count($products) ?></span>)</h2>
-            <span class="small text-muted">Up to 50 entries</span>
+            <h2 class="h6 fw-bold mb-0">Catalog Products (<span id="visibleProductCount"><?= count($products) ?></span> of <?= $totalProducts ?>)</h2>
+            <span class="small text-muted">Page <?= $page ?> of <?= $totalPages ?></span>
         </div>
         <div class="co-card-body">
             <div class="row g-3" id="productCatalogGrid">
-                <?php foreach ($products as $idx => $product): ?>
+                <?php foreach ($products as $product): ?>
                     <?php
                     $gallery = $product['gallery'] ?? [];
                     $primaryImage = (string) ($product['image'] ?? ($gallery[0]['url'] ?? ''));
                     $imageCount = count($gallery) ?: ($primaryImage !== '' ? 1 : 0);
                     $variantCount = !empty($product['variants']) ? count($product['variants']) : 0;
-                    $fullDesc = (string) ($product['description'] ?? '');
+                    $fullDesc = trim((string) ($product['description'] ?? ''));
                     $shortDesc = $shortDescription($fullDesc);
                     $catText = trim((string) ($product['category'] ?? ''));
+                    $priceText = $formatPrice($product['price'] ?? '');
+                    $availText = $formatStatus($product['availability'] ?? '');
+                    $statusText = $formatStatus($product['status'] ?? '');
                     $searchBlob = strtolower(trim(($product['name'] ?? '') . ' ' . ($product['sku'] ?? '') . ' ' . $catText . ' ' . $fullDesc));
+
+                    $formattedVariants = [];
+                    foreach (($product['variants'] ?? []) as $v) {
+                        $formattedVariants[] = [
+                            'name' => trim((string) ($v['name'] ?? '')) ?: '—',
+                            'sku' => trim((string) ($v['sku'] ?? '')) ?: '—',
+                            'price' => $formatPrice($v['price'] ?? ''),
+                            'weight' => trim((string) ($v['weight'] ?? '')) ?: '—',
+                            'min_order_qty' => trim((string) ($v['quantity'] ?? '')) !== '' ? (string) $v['quantity'] : '—',
+                            'available_stock' => $formatStatus($v['availability'] ?? ''),
+                            'status' => $formatStatus($v['status'] ?? ''),
+                        ];
+                    }
+
                     $productPayload = [
                         'name' => (string) ($product['name'] ?? ''),
                         'category' => $catText,
-                        'sku' => (string) ($product['sku'] ?? ''),
-                        'price' => (string) ($product['price'] ?? ''),
-                        'weight' => (string) ($product['weight'] ?? ''),
-                        'quantity' => (string) ($product['quantity'] ?? ''),
-                        'availability' => (string) ($product['availability'] ?? ''),
-                        'status' => (string) ($product['status'] ?? ''),
+                        'sku' => trim((string) ($product['sku'] ?? '')),
+                        'price' => $priceText,
+                        'weight' => trim((string) ($product['weight'] ?? '')),
+                        'min_order_qty' => trim((string) ($product['quantity'] ?? '')),
+                        'availability' => $availText,
+                        'status' => $statusText,
                         'description' => $fullDesc,
                         'image' => $primaryImage,
                         'gallery' => $gallery,
-                        'variants' => $product['variants'] ?? [],
+                        'variants' => $formattedVariants,
                         'attributes' => $product['attributes'] ?? [],
                     ];
                     ?>
@@ -117,15 +185,15 @@ include __DIR__ . '/../includes/header.php';
                         data-search="<?= e($searchBlob) ?>"
                         data-category="<?= e(strtolower($catText)) ?>">
                         <div class="border rounded-3 overflow-hidden h-100 d-flex flex-column bg-white">
-                            <div class="position-relative bg-light border-bottom ratio ratio-4x3">
+                            <div class="co-product-media">
                                 <?php if ($primaryImage !== ''): ?>
-                                    <button type="button" class="btn p-0 border-0 w-100 h-100 co-product-img-btn"
+                                    <button type="button" class="co-product-img-btn"
                                         data-preview-url="<?= e($primaryImage) ?>"
                                         data-preview-title="<?= e((string) $product['name']) ?>"
                                         aria-label="Preview image for <?= e((string) $product['name']) ?>">
                                         <img src="<?= e($primaryImage) ?>"
                                             alt="<?= e((string) ($gallery[0]['alt'] ?: $product['name'])) ?>"
-                                            class="w-100 h-100 object-fit-cover co-product-card-img"
+                                            class="co-product-card-img"
                                             loading="lazy">
                                     </button>
                                 <?php endif; ?>
@@ -133,12 +201,12 @@ include __DIR__ . '/../includes/header.php';
                                     <i class="bi bi-image fs-2 mb-1" aria-hidden="true"></i>
                                     <span class="small">No image</span>
                                 </div>
-                                <div class="position-absolute top-0 end-0 p-2 d-flex gap-1 flex-wrap justify-content-end pe-none">
+                                <div class="co-product-badges">
                                     <span class="badge text-bg-dark bg-opacity-75">
                                         <i class="bi bi-images me-1" aria-hidden="true"></i><?= $imageCount ?>
                                     </span>
                                     <?php if ($variantCount > 0): ?>
-                                        <span class="badge text-bg-primary bg-opacity-90">
+                                        <span class="badge text-bg-primary">
                                             <?= $variantCount ?> variant<?= $variantCount === 1 ? '' : 's' ?>
                                         </span>
                                     <?php endif; ?>
@@ -152,12 +220,13 @@ include __DIR__ . '/../includes/header.php';
                                 <?php if ($shortDesc !== ''): ?>
                                     <p class="small text-secondary mb-2"><?= e($shortDesc) ?></p>
                                 <?php endif; ?>
-                                <div class="small mt-auto mb-3">
-                                    <?php foreach (['sku' => 'SKU', 'price' => 'Price', 'weight' => 'Weight', 'availability' => 'Availability'] as $key => $label): ?>
-                                        <?php if (isset($product[$key]) && $product[$key] !== ''): ?>
-                                            <div><strong><?= e($label) ?>:</strong> <?= e((string) $product[$key]) ?></div>
-                                        <?php endif; ?>
-                                    <?php endforeach; ?>
+                                <div class="small mt-auto mb-3 d-flex flex-column gap-1">
+                                    <?php if ($priceText !== '—'): ?>
+                                        <div><strong>Price:</strong> <?= e($priceText) ?></div>
+                                    <?php endif; ?>
+                                    <?php if ($availText !== '—'): ?>
+                                        <div><strong>Availability:</strong> <?= e($availText) ?></div>
+                                    <?php endif; ?>
                                 </div>
                                 <button type="button"
                                     class="btn btn-outline-primary btn-sm w-100 co-view-product-btn"
@@ -171,27 +240,48 @@ include __DIR__ . '/../includes/header.php';
             </div>
             <div id="productFilterEmpty" class="text-center py-4 text-muted small d-none">
                 <i class="bi bi-search fs-4 d-block mb-2" aria-hidden="true"></i>
-                No products match your search or category filter.
+                No products on this page match your search or category filter.
             </div>
+            <?php if ($totalPages > 1): ?>
+                <nav class="mt-4 d-flex justify-content-center" aria-label="Product catalog pagination">
+                    <ul class="pagination pagination-sm flex-wrap mb-0">
+                        <li class="page-item<?= $page <= 1 ? ' disabled' : '' ?>">
+                            <a class="page-link" href="<?= e(app_url('libraries/products.php?page=' . max(1, $page - 1))) ?>">Previous</a>
+                        </li>
+                        <?php
+                        $startPage = max(1, $page - 2);
+                        $endPage = min($totalPages, $page + 2);
+                        for ($pNum = $startPage; $pNum <= $endPage; $pNum++):
+                        ?>
+                            <li class="page-item<?= $pNum === $page ? ' active' : '' ?>">
+                                <a class="page-link" href="<?= e(app_url('libraries/products.php?page=' . $pNum)) ?>"><?= $pNum ?></a>
+                            </li>
+                        <?php endfor; ?>
+                        <li class="page-item<?= $page >= $totalPages ? ' disabled' : '' ?>">
+                            <a class="page-link" href="<?= e(app_url('libraries/products.php?page=' . min($totalPages, $page + 1))) ?>">Next</a>
+                        </li>
+                    </ul>
+                </nav>
+            <?php endif; ?>
         </div>
     </div>
 
     <!-- Product Details Modal -->
     <div class="modal fade" id="productDetailModal" tabindex="-1" aria-labelledby="productDetailTitle" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-dialog modal-lg modal-fullscreen-sm-down modal-dialog-scrollable modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <div>
-                        <h3 class="modal-title h6 fw-bold mb-0" id="productDetailTitle">Product Details</h3>
-                        <small class="text-muted" id="productDetailCategory"></small>
+                    <div class="min-width-0">
+                        <h3 class="modal-title h6 fw-bold mb-0 text-truncate" id="productDetailTitle">Product Details</h3>
+                        <small class="text-muted text-truncate d-block" id="productDetailCategory"></small>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-12 col-md-5">
-                            <div class="border rounded-3 bg-light ratio ratio-1x1 overflow-hidden mb-2 position-relative">
-                                <img id="detailMainImage" src="" alt="" class="w-100 h-100 object-fit-contain d-none" style="cursor: zoom-in;">
+                            <div class="co-product-media border rounded-3 mb-2">
+                                <img id="detailMainImage" src="" alt="" class="co-product-card-img d-none" style="cursor: zoom-in;">
                                 <div id="detailImageFallback" class="d-flex flex-column align-items-center justify-content-center text-muted">
                                     <i class="bi bi-image fs-1 mb-1" aria-hidden="true"></i>
                                     <span class="small">No image available</span>
@@ -200,12 +290,12 @@ include __DIR__ . '/../includes/header.php';
                             <div id="detailGalleryThumbs" class="d-flex flex-wrap gap-2"></div>
                         </div>
                         <div class="col-12 col-md-7 text-break">
-                            <div id="detailMetaList" class="small mb-3"></div>
+                            <div id="detailMetaList" class="row g-2 small mb-3"></div>
                             <h4 class="small fw-bold text-uppercase text-muted mb-1">Description</h4>
-                            <p id="detailDescription" class="small mb-3"></p>
-                            <div id="detailAttributesSection" class="mb-3 d-none">
-                                <h4 class="small fw-bold text-uppercase text-muted mb-1">Attributes</h4>
-                                <div id="detailAttributesList" class="d-flex flex-wrap gap-1"></div>
+                            <div id="detailDescription" class="small mb-3"></div>
+                            <div id="detailAttributesSection" class="mb-2 d-none">
+                                <h4 class="small fw-bold text-uppercase text-muted mb-2">Attributes</h4>
+                                <dl id="detailAttributesList" class="row g-1 small mb-0"></dl>
                             </div>
                         </div>
                     </div>
@@ -215,11 +305,13 @@ include __DIR__ . '/../includes/header.php';
                             <table class="table table-sm table-hover align-middle small mb-0">
                                 <thead class="table-light">
                                     <tr>
-                                        <th>Variant</th>
+                                        <th>Variant Name</th>
                                         <th>SKU</th>
                                         <th>Price</th>
                                         <th>Weight</th>
-                                        <th>Stock / Status</th>
+                                        <th>Min Order Qty</th>
+                                        <th>Available Stock</th>
+                                        <th>Status</th>
                                     </tr>
                                 </thead>
                                 <tbody id="detailVariantsBody"></tbody>
@@ -236,14 +328,17 @@ include __DIR__ . '/../includes/header.php';
 
     <!-- Image Lightbox Modal -->
     <div class="modal fade" id="imagePreviewModal" tabindex="-1" aria-labelledby="imagePreviewTitle" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-dialog modal-lg modal-fullscreen-sm-down modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
                     <h3 class="modal-title h6 fw-bold mb-0 text-truncate" id="imagePreviewTitle">Image Preview</h3>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body text-center bg-light p-2">
-                    <img id="imagePreviewTarget" src="" alt="" class="img-fluid rounded" style="max-height: 75vh;">
+                    <img id="imagePreviewTarget" src="" alt="" class="img-fluid rounded" style="max-height: 75vh; object-fit: contain;">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
                 </div>
             </div>
         </div>
@@ -251,11 +346,21 @@ include __DIR__ . '/../includes/header.php';
 
     <script>
     document.addEventListener('DOMContentLoaded', function () {
+        // Move modals to body so they never inherit scroll-container stacking contexts.
+        var detailEl = document.getElementById('productDetailModal');
+        var previewEl = document.getElementById('imagePreviewModal');
+        if (detailEl) document.body.appendChild(detailEl);
+        if (previewEl) document.body.appendChild(previewEl);
+
+        var reopenDetailAfterPreview = false;
+
         // Handle broken image URLs gracefully on cards.
         $(document).on('error', '.co-product-card-img', function () {
             var $btn = $(this).closest('.co-product-img-btn');
-            $btn.addClass('d-none');
-            $btn.siblings('.co-product-img-fallback').removeClass('d-none');
+            if ($btn.length) {
+                $btn.addClass('d-none');
+                $btn.siblings('.co-product-img-fallback').removeClass('d-none');
+            }
         });
 
         function applyCatalogFilters() {
@@ -281,15 +386,32 @@ include __DIR__ . '/../includes/header.php';
         $('#productSearchInput').on('input', applyCatalogFilters);
         $('#productCategoryFilter').on('change', applyCatalogFilters);
 
-        function openImagePreview(url, title) {
+        function openImagePreview(url, title, fromDetail) {
             if (!url) return;
             $('#imagePreviewTitle').text(title || 'Image Preview');
             $('#imagePreviewTarget').attr({src: url, alt: title || 'Product image'});
-            bootstrap.Modal.getOrCreateInstance(document.getElementById('imagePreviewModal')).show();
+            var detailModal = bootstrap.Modal.getInstance(detailEl);
+            if (fromDetail && detailModal && $(detailEl).hasClass('show')) {
+                reopenDetailAfterPreview = true;
+                $(detailEl).one('hidden.bs.modal', function () {
+                    bootstrap.Modal.getOrCreateInstance(previewEl).show();
+                });
+                detailModal.hide();
+            } else {
+                reopenDetailAfterPreview = false;
+                bootstrap.Modal.getOrCreateInstance(previewEl).show();
+            }
         }
 
+        $(previewEl).on('hidden.bs.modal', function () {
+            if (reopenDetailAfterPreview) {
+                reopenDetailAfterPreview = false;
+                bootstrap.Modal.getOrCreateInstance(detailEl).show();
+            }
+        });
+
         $(document).on('click', '.co-product-img-btn', function () {
-            openImagePreview($(this).attr('data-preview-url'), $(this).attr('data-preview-title'));
+            openImagePreview($(this).attr('data-preview-url'), $(this).attr('data-preview-title'), false);
         });
 
         function setDetailMainImage(url, alt) {
@@ -310,20 +432,47 @@ include __DIR__ . '/../includes/header.php';
         $('#detailMainImage').on('click', function () {
             var src = $(this).attr('src');
             if (src) {
-                openImagePreview(src, $('#productDetailTitle').text());
+                openImagePreview(src, $('#productDetailTitle').text(), true);
             }
+        });
+
+        $(detailEl).on('shown.bs.modal', function () {
+            $(detailEl).find('.modal-body').scrollTop(0);
         });
 
         $(document).on('click', '.co-view-product-btn', function () {
             var data = JSON.parse($(this).attr('data-product') || '{}');
             $('#productDetailTitle').text(data.name || 'Product Details');
             $('#productDetailCategory').text(data.category || '');
-            $('#detailDescription').text(data.description || 'No description provided.');
+
+            // Render paragraphs cleanly.
+            var $desc = $('#detailDescription').empty();
+            var rawDesc = String(data.description || '').trim();
+            if (rawDesc) {
+                rawDesc.split(/\r?\n+/).forEach(function (para) {
+                    var trimmed = para.trim();
+                    if (trimmed) {
+                        $('<p>', {class: 'mb-2'}).text(trimmed).appendTo($desc);
+                    }
+                });
+            } else {
+                $('<p>', {class: 'text-muted mb-0'}).text('No description provided.').appendTo($desc);
+            }
 
             var $meta = $('#detailMetaList').empty();
-            [['SKU', data.sku], ['Price', data.price], ['Weight', data.weight], ['Quantity', data.quantity], ['Availability', data.availability], ['Status', data.status]].forEach(function (pair) {
-                if (pair[1]) {
-                    $('<div>').append($('<strong>').text(pair[0] + ': '), document.createTextNode(pair[1])).appendTo($meta);
+            [
+                ['Price', data.price],
+                ['SKU', data.sku],
+                ['Weight', data.weight],
+                ['Min Order Qty', data.min_order_qty],
+                ['Availability', data.availability],
+                ['Status', data.status]
+            ].forEach(function (pair) {
+                if (pair[1] && pair[1] !== '—') {
+                    var $col = $('<div>', {class: 'col-6'});
+                    $col.append($('<span class="text-muted d-block" style="font-size:0.75rem;"></span>').text(pair[0]));
+                    $col.append($('<span class="fw-semibold"></span>').text(pair[1]));
+                    $meta.append($col);
                 }
             });
 
@@ -336,14 +485,12 @@ include __DIR__ . '/../includes/header.php';
             gallery.forEach(function (item, idx) {
                 var $btn = $('<button>', {
                     type: 'button',
-                    class: 'btn p-0 border rounded overflow-hidden' + (idx === 0 ? ' border-primary border-2' : ''),
-                    style: 'width: 56px; height: 56px;',
+                    class: 'btn border rounded co-product-thumb-btn' + (idx === 0 ? ' border-primary border-2' : ''),
                     title: item.is_primary ? 'Primary image' : 'Gallery image ' + (idx + 1)
                 });
                 $('<img>', {
                     src: item.url,
                     alt: item.alt || data.name || '',
-                    class: 'w-100 h-100 object-fit-cover',
                     loading: 'lazy'
                 }).on('error', function () {
                     $btn.addClass('d-none');
@@ -360,8 +507,8 @@ include __DIR__ . '/../includes/header.php';
             var $attrWrap = $('#detailAttributesList').empty();
             $('#detailAttributesSection').toggleClass('d-none', attrs.length === 0);
             attrs.forEach(function (attr) {
-                var txt = (attr.name ? attr.name + ': ' : '') + (attr.value || '');
-                $('<span>', {class: 'badge text-bg-light border'}).text(txt).appendTo($attrWrap);
+                $('<dt>', {class: 'col-5 text-muted fw-medium'}).text(attr.name || 'Attribute').appendTo($attrWrap);
+                $('<dd>', {class: 'col-7 mb-1'}).text(attr.value || '—').appendTo($attrWrap);
             });
 
             var variants = Array.isArray(data.variants) ? data.variants : [];
@@ -369,23 +516,18 @@ include __DIR__ . '/../includes/header.php';
             $('#detailVariantsSection').toggleClass('d-none', variants.length === 0);
             variants.forEach(function (v) {
                 var $tr = $('<tr>');
-                var $nameTd = $('<td>');
-                if (v.image) {
-                    $('<img>', {src: v.image, alt: v.name || '', class: 'rounded me-2 object-fit-cover', style: 'width:28px;height:28px;', loading: 'lazy'})
-                        .on('error', function () { $(this).remove(); })
-                        .appendTo($nameTd);
-                }
-                $nameTd.append(document.createTextNode(v.name || '—'));
-                $tr.append($nameTd);
+                $tr.append($('<td class="fw-medium">').text(v.name || '—'));
                 $tr.append($('<td>').text(v.sku || '—'));
                 $tr.append($('<td>').text(v.price || '—'));
                 $tr.append($('<td>').text(v.weight || '—'));
-                var stockTxt = [v.quantity, v.availability, v.status].filter(Boolean).join(' · ') || '—';
-                $tr.append($('<td>').text(stockTxt));
+                $tr.append($('<td>').text(v.min_order_qty || '—'));
+                $tr.append($('<td>').text(v.available_stock || '—'));
+                $tr.append($('<td>').text(v.status || '—'));
                 $vBody.append($tr);
             });
 
-            bootstrap.Modal.getOrCreateInstance(document.getElementById('productDetailModal')).show();
+            $(detailEl).find('.modal-body').scrollTop(0);
+            bootstrap.Modal.getOrCreateInstance(detailEl).show();
         });
     });
     </script>

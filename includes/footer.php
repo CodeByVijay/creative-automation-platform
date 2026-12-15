@@ -24,6 +24,7 @@ $isAuthPage = $isAuthPage ?? false;
 
 <script src="<?= e(asset_url('vendor/jquery/jquery-3.7.1.min.js')) ?>"></script>
 <script src="<?= e(asset_url('vendor/bootstrap/js/bootstrap.bundle.min.js')) ?>"></script>
+<script src="<?= e(asset_url('vendor/select2/js/select2.full.min.js')) ?>"></script>
 <script src="<?= e(asset_url('js/app.js')) ?>"></script>
 </body>
 </html>

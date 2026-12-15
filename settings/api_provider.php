@@ -414,6 +414,13 @@ settings_alert($error);
             key.value = '';
             document.getElementById('headers').value = '';
             presetHint.textContent = p.hint;
+            if (window.jQuery) {
+                [service, protocol, auth].forEach(function (el) {
+                    if (window.jQuery(el).data('select2')) {
+                        window.jQuery(el).trigger('change.select2');
+                    }
+                });
+            }
             updateFields();
         });
     }

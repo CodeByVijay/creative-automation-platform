@@ -801,3 +801,211 @@ html, body {
     cursor: pointer;
     min-height: 44px;
 }
+
+/* ==========================================================================
+   Select2 Bootstrap 5 Theme Integration
+   ========================================================================== */
+.select2-container {
+    max-width: 100%;
+}
+
+.select2-container--default .select2-selection--single {
+    min-height: 44px;
+    border: 1px solid var(--co-border-strong);
+    border-radius: var(--co-radius-sm);
+    background-color: var(--co-surface);
+    display: flex;
+    align-items: center;
+    padding: 0 2rem 0 0.75rem;
+    transition: border-color var(--co-transition), box-shadow var(--co-transition);
+}
+
+.select2-container--default .select2-selection--single .select2-selection__rendered {
+    color: var(--co-text);
+    line-height: 1.4;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__placeholder {
+    color: var(--co-text-muted);
+}
+
+.select2-container--default .select2-selection--single .select2-selection__arrow {
+    height: 100%;
+    right: 8px;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__clear {
+    margin-right: 0.35rem;
+    color: var(--co-text-muted);
+    font-size: 1.05rem;
+    line-height: 1;
+}
+
+.form-select-sm + .select2-container--default .select2-selection--single {
+    min-height: 36px;
+    font-size: 0.875rem;
+    padding: 0 1.75rem 0 0.55rem;
+}
+
+.select2-container--default.select2-container--focus .select2-selection--single,
+.select2-container--default.select2-container--open .select2-selection--single,
+.select2-container--default.select2-container--focus .select2-selection--multiple,
+.select2-container--default.select2-container--open .select2-selection--multiple {
+    border-color: var(--co-indigo);
+    box-shadow: 0 0 0 0.2rem rgba(79, 70, 229, 0.16);
+}
+
+.select2-container--default .select2-selection--multiple {
+    min-height: 44px;
+    border: 1px solid var(--co-border-strong);
+    border-radius: var(--co-radius-sm);
+    background-color: var(--co-surface);
+    padding: 0.25rem 0.5rem;
+}
+
+.select2-container--default .select2-selection--multiple .select2-selection__choice {
+    background-color: var(--co-indigo-soft);
+    border: 1px solid #C7D2FE;
+    color: var(--co-primary);
+    border-radius: 6px;
+    padding: 0.15rem 0.45rem;
+    font-size: 0.82rem;
+    margin-top: 0.2rem;
+}
+
+.select2-container--default .select2-selection--multiple .select2-selection__choice__remove {
+    color: var(--co-indigo);
+    margin-right: 0.3rem;
+}
+
+.select2-container--default.select2-container--disabled .select2-selection--single,
+.select2-container--default.select2-container--disabled .select2-selection--multiple {
+    background-color: var(--co-surface-subtle);
+    cursor: not-allowed;
+    opacity: 0.75;
+}
+
+.select2-dropdown {
+    border: 1px solid var(--co-border-strong);
+    border-radius: var(--co-radius-sm);
+    box-shadow: var(--co-shadow-md);
+    z-index: 1065;
+}
+
+.select2-container--default .select2-search--dropdown .select2-search__field {
+    border: 1px solid var(--co-border-strong);
+    border-radius: 6px;
+    padding: 0.4rem 0.6rem;
+    min-height: 36px;
+    font-size: 0.875rem;
+}
+
+.select2-container--default .select2-results__option--highlighted[aria-selected] {
+    background-color: var(--co-indigo);
+    color: #FFFFFF;
+}
+
+.select2-container--default .select2-results__option[aria-selected=true] {
+    background-color: var(--co-indigo-soft);
+    color: var(--co-primary);
+}
+
+/* ==========================================================================
+   Product Library Cards, Media & Modals
+   ========================================================================== */
+.co-product-media {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background-color: var(--co-surface-subtle);
+    border-bottom: 1px solid var(--co-border);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.co-product-img-btn {
+    width: 100%;
+    height: 100%;
+    padding: 0.5rem;
+    border: 0;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: zoom-in;
+}
+
+.co-product-card-img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+}
+
+.co-product-badges {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0.3rem;
+    pointer-events: none;
+    max-width: calc(100% - 1rem);
+}
+
+.co-product-badges .badge {
+    height: auto;
+    line-height: 1.2;
+    padding: 0.3rem 0.5rem;
+    font-weight: 600;
+    box-shadow: var(--co-shadow-xs);
+}
+
+.co-product-thumb-btn {
+    width: 58px;
+    height: 58px;
+    min-height: 58px;
+    padding: 2px;
+    background: var(--co-surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.co-product-thumb-btn img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.co-table-picker-list {
+    max-height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    padding: 0.5rem;
+    background: var(--co-bg);
+}
+
+.co-table-picker-item {
+    min-height: 40px;
+    cursor: pointer;
+    transition: background-color var(--co-transition), border-color var(--co-transition);
+}
+
+.co-table-picker-item:hover {
+    background-color: var(--co-indigo-soft);
+    border-color: #C7D2FE !important;
+}

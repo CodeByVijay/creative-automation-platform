@@ -27,6 +27,7 @@ $fullTitle = $pageTitle === APP_NAME ? APP_NAME : $pageTitle . ' — ' . APP_NAM
     <link rel="icon" type="image/svg+xml" href="<?= e(asset_url('images/favicon.svg')) ?>">
     <link rel="stylesheet" href="<?= e(asset_url('vendor/bootstrap/css/bootstrap.min.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset_url('vendor/bootstrap-icons/font/bootstrap-icons.min.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset_url('vendor/select2/css/select2.min.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset_url('css/app.css')) ?>">
 </head>
 <body class="<?= $isAuthPage ? 'co-auth-body' : 'co-app-body' ?>">

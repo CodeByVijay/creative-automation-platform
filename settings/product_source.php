@@ -426,13 +426,14 @@ if ($grantMode === 'database'): ?>
     <!-- Step 1: Connect Database -->
     <div class="co-card">
         <div class="co-card-header flex-wrap gap-2">
-            <div>
+            <button type="button" class="btn btn-link text-start text-decoration-none p-0 flex-grow-1 text-dark" data-bs-toggle="collapse" data-bs-target="#step1Body" aria-expanded="true" aria-controls="step1Body">
                 <h2 class="h6 fw-bold mb-0">1. Connect Database (Read-Only)</h2>
                 <small class="text-muted">Use a dedicated MySQL account with only SELECT permission.</small>
-            </div>
+            </button>
             <span id="productSourceStatus" class="co-badge co-badge-<?= e($statusStyle) ?>"><?= e($sourceStatus) ?></span>
         </div>
-        <div class="co-card-body row g-3">
+        <div id="step1Body" class="collapse show">
+            <div class="co-card-body row g-3">
             <?php
             settings_input('db_host', 'Database Host *', $form['db_host'], 'text', 'maxlength="253" required placeholder="127.0.0.1"');
             settings_input('db_port', 'Database Port *', $form['db_port'], 'number', 'min="1" max="65535" required');
@@ -449,18 +450,21 @@ if ($grantMode === 'database'): ?>
                     <p class="form-text mb-0">The Product Library is using the last verified source.</p>
                 <?php endif; ?>
             </div>
+            </div>
         </div>
     </div>
 
     <!-- Step 2: Select Tables -->
     <div class="co-card">
-        <div class="co-card-header">
-            <div>
+        <div class="co-card-header flex-wrap gap-2">
+            <button type="button" class="btn btn-link text-start text-decoration-none p-0 flex-grow-1 text-dark" data-bs-toggle="collapse" data-bs-target="#step2Body" aria-expanded="true" aria-controls="step2Body">
                 <h2 class="h6 fw-bold mb-0">2. Select Tables</h2>
                 <small class="text-muted">Choose your primary product table (or single catalog view) and any related tables.</small>
-            </div>
+            </button>
+            <span class="co-badge <?= $form['source_name'] !== '' ? 'co-badge-success' : 'co-badge-neutral' ?>"><?= $form['source_name'] !== '' ? 'Selected' : 'Pending' ?></span>
         </div>
-        <div class="co-card-body row g-3">
+        <div id="step2Body" class="collapse show">
+            <div class="co-card-body row g-3">
             <?php if ($tableOptions): ?>
                 <div class="col-12 col-sm-6">
                     <label class="form-label small fw-semibold" for="source_name">Primary Product Table or View *</label>
@@ -483,16 +487,36 @@ if ($grantMode === 'database'): ?>
                     <?php endif; ?>
                 </div>
                 <div class="col-12">
-                    <div class="form-label small fw-semibold mb-1">Related Tables (Optional — for multi-table catalogs)</div>
-                    <div class="row g-2">
-                        <?php foreach ($tableOptions as $tbl): ?>
-                            <div class="col-12 col-sm-6 col-lg-4">
-                                <label class="form-check border rounded-2 px-3 py-2 d-flex align-items-center gap-2 small mb-0" style="min-height: 44px">
-                                    <input class="form-check-input mt-0" type="checkbox" name="related_tables[]" value="<?= e($tbl) ?>"<?= in_array($tbl, $selectedRelated, true) ? ' checked' : '' ?>>
-                                    <span class="text-break"><?= e($tbl) ?></span>
-                                </label>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="form-label small fw-semibold mb-0">
+                            Related Tables <span class="text-muted fw-normal">(Optional — for multi-table catalogs)</span>
+                            <span class="badge text-bg-light border ms-1" id="relatedSelectedCount"><?= count($selectedRelated) ?> selected</span>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="form-check form-switch mb-0 small d-flex align-items-center gap-1">
+                                <input class="form-check-input mt-0" type="checkbox" id="relatedSelectedOnly">
+                                <label class="form-check-label" for="relatedSelectedOnly">Selected only</label>
                             </div>
-                        <?php endforeach; ?>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="clearRelatedTablesBtn">Clear</button>
+                        </div>
+                    </div>
+                    <div class="input-group input-group-sm mb-2">
+                        <span class="input-group-text bg-white"><i class="bi bi-search text-muted" aria-hidden="true"></i></span>
+                        <input type="search" class="form-control" id="relatedTableSearch" placeholder="Search tables..." aria-label="Search related tables">
+                    </div>
+                    <div class="co-table-picker-list" id="relatedTablesList">
+                        <div class="row g-2">
+                            <?php foreach ($tableOptions as $tbl): ?>
+                                <?php $isRelChecked = in_array($tbl, $selectedRelated, true); ?>
+                                <div class="col-12 col-sm-6 col-lg-4 co-related-table-item" data-table="<?= e(strtolower($tbl)) ?>">
+                                    <label class="form-check border rounded-2 px-3 py-2 d-flex align-items-center gap-2 small mb-0 bg-white co-table-picker-item">
+                                        <input class="form-check-input mt-0 flex-shrink-0 co-related-table-cb" type="checkbox" name="related_tables[]" value="<?= e($tbl) ?>"<?= $isRelChecked ? ' checked' : '' ?>>
+                                        <span class="text-break"><?= e($tbl) ?></span>
+                                    </label>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                        <p class="small text-muted text-center my-2 d-none" id="relatedTablesEmpty">No matching tables.</p>
                     </div>
                 </div>
                 <div class="col-12">
@@ -503,19 +527,24 @@ if ($grantMode === 'database'): ?>
             <?php else: ?>
                 <p class="text-muted small mb-0">Connect to the product database to select tables.</p>
             <?php endif; ?>
+            </div>
         </div>
     </div>
 
     <!-- Step 3: Configure Relationships -->
     <div class="co-card">
         <div class="co-card-header flex-wrap gap-2">
-            <div>
+            <button type="button" class="btn btn-link text-start text-decoration-none p-0 flex-grow-1 text-dark" data-bs-toggle="collapse" data-bs-target="#step3Body" aria-expanded="true" aria-controls="step3Body">
                 <h2 class="h6 fw-bold mb-0">3. Configure Relationships (Multi-Table)</h2>
                 <small class="text-muted">Connect related tables directly to the primary table or nested through another related table. Leave empty for single-table catalogs.</small>
+            </button>
+            <div class="d-flex align-items-center gap-2">
+                <span class="co-badge <?= $relations ? 'co-badge-indigo' : 'co-badge-neutral' ?>"><?= count($relations) ?> linked</span>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="addRelationBtn"><i class="bi bi-plus-lg me-1"></i>Add Relationship</button>
             </div>
-            <button type="button" class="btn btn-outline-secondary" id="addRelationBtn"><i class="bi bi-plus-lg me-1"></i>Add Relationship</button>
         </div>
-        <div class="co-card-body d-flex flex-column gap-3">
+        <div id="step3Body" class="collapse show">
+            <div class="co-card-body d-flex flex-column gap-3">
             <?php if ($suggestedFks): ?>
                 <div class="alert alert-light border small mb-0">
                     <strong>Detected Foreign Keys:</strong>
@@ -581,17 +610,20 @@ if ($grantMode === 'database'): ?>
                 <button type="submit" name="action" value="draft" class="btn btn-outline-secondary" formnovalidate>Save Relationships</button>
             </div>
         <?php endif; ?>
+        </div>
     </div>
 
     <!-- Step 4: Map Fields & Filters -->
     <div class="co-card">
-        <div class="co-card-header">
-            <div>
+        <div class="co-card-header flex-wrap gap-2">
+            <button type="button" class="btn btn-link text-start text-decoration-none p-0 flex-grow-1 text-dark" data-bs-toggle="collapse" data-bs-target="#step4Body" aria-expanded="true" aria-controls="step4Body">
                 <h2 class="h6 fw-bold mb-0">4. Map Fields &amp; Filters</h2>
                 <small class="text-muted">Map product, category, variant, media, attribute, pricing, availability and status columns. Product ID and Product Name are required.</small>
-            </div>
+            </button>
+            <span class="co-badge <?= (!empty($mapping['id']) && !empty($mapping['name'])) ? 'co-badge-success' : 'co-badge-neutral' ?>"><?= count(array_filter($mapping)) ?> mapped</span>
         </div>
-        <div class="co-card-body d-flex flex-column gap-4">
+        <div id="step4Body" class="collapse show">
+            <div class="co-card-body d-flex flex-column gap-4">
             <?php
             $renderFieldGroup = static function (string $heading, array $groupKeys) use ($fields, $mapping, $columnsMap, $form): void {
                 echo '<div><h3 class="h6 fw-semibold mb-2">' . e($heading) . '</h3><div class="row g-3">';
@@ -689,6 +721,7 @@ if ($grantMode === 'database'): ?>
             <?php if ($tableOptions): ?>
                 <div><button type="submit" name="action" value="draft" class="btn btn-outline-secondary" formnovalidate>Save Draft</button></div>
             <?php endif; ?>
+            </div>
         </div>
     </div>
 </form>
@@ -815,7 +848,36 @@ document.addEventListener('DOMContentLoaded', function () {
         const tbl = $(tableSelect).val();
         const prev = $(colSelect).val() || '';
         $(colSelect).html(buildOptions(columnsMap[tbl] || [], prev, false));
+        if ($(colSelect).data('select2')) {
+            $(colSelect).trigger('change.select2');
+        }
     }
+
+    function filterRelatedTables() {
+        var q = ($('#relatedTableSearch').val() || '').trim().toLowerCase();
+        var selectedOnly = $('#relatedSelectedOnly').is(':checked');
+        var visible = 0;
+        var selectedCount = 0;
+        $('.co-related-table-item').each(function () {
+            var $item = $(this);
+            var tbl = String($item.attr('data-table') || '');
+            var checked = $item.find('.co-related-table-cb').is(':checked');
+            if (checked) selectedCount++;
+            var show = (!q || tbl.indexOf(q) !== -1) && (!selectedOnly || checked);
+            $item.toggleClass('d-none', !show);
+            if (show) visible++;
+        });
+        $('#relatedSelectedCount').text(selectedCount + ' selected');
+        $('#relatedTablesEmpty').toggleClass('d-none', visible > 0);
+    }
+
+    $('#relatedTableSearch').on('input', filterRelatedTables);
+    $('#relatedSelectedOnly').on('change', filterRelatedTables);
+    $(document).on('change', '.co-related-table-cb', filterRelatedTables);
+    $('#clearRelatedTablesBtn').on('click', function () {
+        $('.co-related-table-cb').prop('checked', false);
+        filterRelatedTables();
+    });
 
     function syncFilterValue(row) {
         var op = $(row).find('.flt-op').val();
@@ -867,6 +929,9 @@ document.addEventListener('DOMContentLoaded', function () {
             '</div></div>'
         );
         $('#relationsContainer').append(row);
+        if (window.CreativeOps && window.CreativeOps.initSelect2) {
+            window.CreativeOps.initSelect2(row);
+        }
     });
 
     $('#addFilterBtn').on('click', function () {
@@ -884,6 +949,9 @@ document.addEventListener('DOMContentLoaded', function () {
             '</div></div>'
         );
         $('#filtersContainer').append(row);
+        if (window.CreativeOps && window.CreativeOps.initSelect2) {
+            window.CreativeOps.initSelect2(row);
+        }
     });
 });
 </script>

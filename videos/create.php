@@ -804,6 +804,9 @@ document.addEventListener('DOMContentLoaded', function () {
             option.hidden = option.disabled;
             if (option.disabled && option.selected) select.value = '';
         });
+        if (window.jQuery && window.jQuery(select).data('select2')) {
+            window.jQuery(select).trigger('change.select2');
+        }
     }
     function updateModels() {
         updateChoices(scriptModel, function (option) {

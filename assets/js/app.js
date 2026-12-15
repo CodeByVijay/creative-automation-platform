@@ -45,10 +45,60 @@
                 toastEl.remove();
             });
             bsToast.show();
+        },
+
+        /**
+         * Initialize Select2 on eligible select controls within a container.
+         * Skips simple <=2 option selects unless explicitly opted in via data-select2="true".
+         */
+        initSelect2: function (container) {
+            if (typeof jQuery === 'undefined' || typeof jQuery.fn.select2 === 'undefined') {
+                return;
+            }
+            var $root = container ? jQuery(container) : jQuery(document);
+            $root.find('select').each(function () {
+                var el = this;
+                var $el = jQuery(el);
+                if ($el.hasClass('no-select2') || $el.attr('data-select2') === 'false' || $el.data('select2')) {
+                    return;
+                }
+                var optCount = el.options ? el.options.length : 0;
+                var forceOptIn = $el.attr('data-select2') === 'true' || el.multiple;
+                if (!forceOptIn && optCount <= 2) {
+                    return;
+                }
+
+                var $modal = $el.closest('.modal');
+                var firstOpt = el.options && el.options.length ? el.options[0] : null;
+                var hasEmptyFirst = firstOpt && firstOpt.value === '';
+                var allowClear = !el.multiple && !el.required && hasEmptyFirst && $el.attr('data-allow-clear') !== 'false';
+                if ($el.attr('data-allow-clear') === 'true' && hasEmptyFirst) {
+                    allowClear = true;
+                }
+
+                var opts = {
+                    width: '100%',
+                    allowClear: allowClear,
+                    placeholder: hasEmptyFirst ? firstOpt.text : ($el.attr('data-placeholder') || ''),
+                    minimumResultsForSearch: el.multiple || optCount >= 6 ? 0 : 8,
+                    templateResult: function (data) {
+                        if (data.element && data.element.disabled && data.element.hidden) {
+                            return null;
+                        }
+                        return data.text;
+                    }
+                };
+                if ($modal.length) {
+                    opts.dropdownParent = $modal;
+                }
+
+                $el.select2(opts);
+            });
         }
     };
 
     $(function () {
+        window.CreativeOps.initSelect2(document);
         var $shell = $('#coShell');
         var $toggleBtn = $('#coSidebarToggle');
         var storageKey = 'co_sidebar_collapsed';
