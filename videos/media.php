@@ -34,7 +34,7 @@ try {
         $matches = [];
         if ($result['items']) {
             $keys = array_map(static fn (array $row) => hash('sha256', $row['credit']), $result['items']);
-            $query = $db->prepare("SELECT m.id,m.source_key,EXISTS(SELECT 1 FROM campaign_media_scenes s
+            $query = $db->prepare("SELECT m.id,m.source_key,m.width,m.height,m.bytes,m.duration,EXISTS(SELECT 1 FROM campaign_media_scenes s
                 JOIN campaign_media_plans p ON p.draft_id=s.draft_id WHERE s.media_id=m.id
                 AND p.updated_at>=TIMESTAMPADD(DAY,-?,UTC_TIMESTAMP())) AS recent
                 FROM media_assets m WHERE m.admin_id=? AND m.source='stock' AND m.active=1 AND m.source_key IN ("
@@ -46,6 +46,9 @@ try {
             $match = $matches[hash('sha256', $item['credit'])] ?? [];
             $item['asset_id'] = $match['id'] ?? null;
             $item['recent'] = $match['recent'] ?? false;
+            if ($match) {
+                foreach (['width', 'height', 'bytes', 'duration'] as $field) $item[$field] = $match[$field];
+            }
             // Download URLs stay in the server-side search cache. A small video URL is used only on preview.
             unset($item['url']);
         }
@@ -87,12 +90,15 @@ try {
         [$width, $height] = media_output_size($settings, $aspect);
         $match = stock_rendition($match, $options, $width, $height);
         $url = $match['url'] ?? null;
-        if ($url === null) throw new InvalidArgumentException('The selected stock asset host is unavailable.');
+        if ($url === null || !hash_equals(hash('sha256', $url), post_value('rendition'))) {
+            throw new InvalidArgumentException('The selected stock rendition is no longer available for this result. Refresh the page and search again before selecting it.');
+        }
         $sourceKey = hash('sha256', $match['credit']);
         $result = ['id' => save_media_file($db, $admin, 'stock', $sourceKey,
             mb_substr($match['tags'] ?: 'Pixabay ' . $entry['kind'] . ' #' . $id, 0, 160, 'UTF-8'), $match['tags'],
             ['source_id' => $id, 'source_url' => $url, 'credit' => $match['credit'], 'author' => $match['author'],
-                'source_bytes' => $match['bytes'], 'license' => 'Pixabay Content License', 'license_url' => 'https://pixabay.com/service/license-summary/'],
+                'source_bytes' => $match['bytes'], 'source_width' => $match['width'], 'source_height' => $match['height'],
+                'license' => 'Pixabay Content License', 'license_url' => 'https://pixabay.com/service/license-summary/'],
             $provider, $url, null, $entry['kind'])];
     } else {
         $productId = setting_text('product_id', 'Product reference', 120);

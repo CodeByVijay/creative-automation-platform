@@ -107,7 +107,7 @@ settings_alert($error);
                     settings_select('media_source', 'Preferred Media Source *', $values['media_source'], $mediaSources);
                     settings_select('media_repeat', 'Media Repetition *', $values['media_repeat'], ['allow' => 'Allow repeats', 'scenes' => 'Prefer a different asset in each scene', 'recent' => 'Avoid repeats in scenes and recent campaigns']);
                     settings_input('media_recent_days', 'Recent Campaign Window (Days) *', $values['media_recent_days'], 'number', 'min="1" max="365" required', 'Supported: 1–365 days (Recommended: 14).');
-                    settings_input('media_max_mb', 'Maximum Media File (MiB) *', $values['media_max_mb'], 'number', 'min="1" max="128" required', 'Supported: 1–128 MiB per upload (Recommended: 25).');
+                    settings_input('media_max_mb', 'Maximum Media File (MiB) *', $values['media_max_mb'], 'number', 'min="1" max="128" required', 'Applies to each upload and media download. Range 1–128 MiB. Recommended 25 MiB. Stock downloads also follow the provider’s own limit.');
                     settings_input('media_storage_mb', 'Media Storage Capacity (MiB) *', $values['media_storage_mb'], 'number', 'min="1" max="102400" required', 'Supported: 1–102,400 MiB total media disk limit.');
                     settings_input('media_cache_days', 'Cache Retention (Days) *', $values['media_cache_days'], 'number', 'min="1" max="365" required', 'Reserved for future media retention. Stock searches use the provider’s cache hours, and selected assets are kept in My Media.');
                     ?>

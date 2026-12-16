@@ -1,5 +1,10 @@
 # Agent Handover
 
+## Pixabay download size and rendition fix
+
+- **Settings → General → Maximum Media File** applies to library uploads and remote downloads. For stock, the effective cap is the smallest of the workspace and provider per-file settings, remaining workspace and provider storage, and available server disk space after the 16 MiB reserve. The workspace setting seeded by Phase 3.3 is 25 MiB, which can reject a 26.12 MiB video even with a 30 MiB provider cap. The reported error was reproduced before the CDN request. Production settings and filesystem headroom require a hosting check.
+- Publish `integrations/pixabay.php`, `includes/media_library.php`, `videos/media.php`, `assets/js/scene-media.js`, `settings/general.php` and `config/config.php` together. The patch uses existing Phase 3.3 tables and cache rows. Version 0.2.3 refreshes the picker script. Reload any open wizard pages and search again to receive the rendition identifier. Use a staging fixture to test both sides of the configured cap and confirm that the modal names the reason for an oversized file.
+
 ## Pixabay stock search rate-limit fix
 
 - The original stock-search warning could follow either 30 application-metered requests or a saved Pixabay HTTP 429 cooldown. The old adapter forced short provider resets to at least 60 seconds and ignored exhausted quota on successful responses. The exact warning was reproduced after four mocked outbound requests and a nine-second provider reset. Production usage logs were outside this investigation.

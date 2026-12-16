@@ -4,7 +4,8 @@ require_once __DIR__ . '/../includes/private_assets.php';
 
 final class StockRequestError extends RuntimeException
 {
-    public function __construct(string $message, public string $diagnostic, public int $retryAfter = 0, public bool $sent = true)
+    public function __construct(string $message, public string $diagnostic, public int $retryAfter = 0, public bool $sent = true,
+        public ?int $responseBytes = null, public bool $sizeDeclared = false)
     {
         parent::__construct($message);
     }
@@ -44,6 +45,8 @@ function media_https_get(string $url, string $query, int $timeout, int $limit, $
     $tooLarge = false;
     $writeFailed = false;
     $headers = [];
+    $contentLength = null;
+    $status = 0;
     $curl = curl_init();
     $options = [
         CURLOPT_URL => $url . ($query === '' ? '' : '?' . $query),
@@ -57,10 +60,21 @@ function media_https_get(string $url, string $query, int $timeout, int $limit, $
         CURLOPT_RESOLVE => [$destination['host'] . ':443:' . $pin],
         CURLOPT_CONNECTTIMEOUT => min(5, $timeout),
         CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$headers): int {
-            if (str_starts_with($line, 'HTTP/')) $headers = [];
+        CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use ($file, $limit, &$headers, &$contentLength, &$status, &$tooLarge): int {
+            if (preg_match('/\AHTTP\/\S+ (\d{3})/', $line, $parts)) {
+                $headers = [];
+                $contentLength = null;
+                $status = (int) $parts[1];
+            }
             if (preg_match('/\A(retry-after|x-ratelimit-remaining|x-ratelimit-reset):[ \t]*([^\r\n]*)/i', $line, $parts)) {
                 $headers[strtolower($parts[1])] = trim($parts[2]);
+            }
+            if ($file !== null && $status === 200) {
+                if (preg_match('/\Acontent-length:[ \t]*(\d{1,18})\s*\z/i', $line, $parts)) $contentLength = (int) $parts[1];
+                if (trim($line) === '' && $contentLength > $limit) {
+                    $tooLarge = true;
+                    return 0;
+                }
             }
             return strlen($line);
         },
@@ -103,8 +117,11 @@ function media_https_get(string $url, string $query, int $timeout, int $limit, $
         throw new StockRequestError('The media provider’s rate limit was reached (HTTP 429).', 'http_429',
             $startSearch !== null ? $searchRetryAfter : media_retry_after($headers, false));
     }
-    if ($tooLarge) throw new StockRequestError('The response exceeded the allowed file size.', 'response_size');
-    if ($writeFailed) throw new StockRequestError('The server could not write the media file.', 'storage_write');
+    if ($tooLarge) {
+        throw new StockRequestError('The response exceeded the allowed file size.', 'response_size',
+            responseBytes: $bytes ?: $contentLength, sizeDeclared: $bytes === 0 && $contentLength !== null);
+    }
+    if ($writeFailed) throw new StockRequestError('The server could not write the media file. Check free disk space, the hosting account’s disk quota and private storage permissions.', 'storage_write');
     if (!$ok) {
         throw new StockRequestError($errno === CURLE_OPERATION_TIMEDOUT ? 'The media request timed out.' : 'The media host could not be reached securely.',
             'curl_' . $errno, sent: $sent);
@@ -248,6 +265,7 @@ function present_stock_page(array $results, array $options, int $width, int $hei
     $results['items'] = array_values(array_filter(array_map(
         static fn (array $item) => stock_rendition($item, $options, $width, $height), $results['items']
     )));
+    foreach ($results['items'] as &$item) $item['rendition'] = hash('sha256', $item['url']);
     return $results;
 }
 

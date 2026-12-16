@@ -1,5 +1,11 @@
 # Development Progress
 
+## Pixabay download size and rendition fix
+
+- Reproduced the original error using a 1920×1080 fixture listed at 26.12 MiB (27,388,805 bytes), a 30 MiB provider cap, a 2,048 MiB provider storage quota, an empty library and sufficient test disk space. The 25 MiB workspace file cap triggered the metadata preflight before any CDN request. The original error identified that preflight branch. Production workspace settings, storage balances and the original CDN response were outside verification.
+- The save path enforces the existing per-file limits, storage quotas and disk reserve against the CDN’s declared length and the bytes received. Pixabay’s reported search size stays an estimate. Failures identify the binding limit, file size and remaining storage where applicable. A rendition identifier ties the copy request to the displayed download URL, and FFprobe validates the selected video dimensions. Existing saved files are reused without another download or storage allocation.
+- Verified with disposable MySQL 8.4.13 and mocked CDN responses. Checks covered one byte below, exactly at and one byte above 30 MiB, headerless overflow, overestimated metadata with a smaller valid response, workspace and provider storage shortages, the disk reserve, cleanup, duplicate reuse and a mismatched 1280×720 video. Authenticated Apache/PHP 8.3.36 and Chromium checks passed at all nine required widths. The picker rejected a stale rendition identifier, downloaded the selected URL, served cached searches during a provider cooldown and kept the named limit message in the modal. Protected paths returned HTTP 403. PHP and JavaScript lint passed.
+
 ## Pixabay stock search rate-limit fix
 
 - Reproduced the reported warning with the original code. Three successful outbound searches were followed by a fixture HTTP 429 with `X-RateLimit-Reset: 9`. The adapter stored a 60-second delay, and the next cache miss took the same branch as the configured local quota. The old picker sent stock searches on **Find Media** and stock-tab changes. Manual searches sent no orientation fallback. The explicitly requested batch can try images after an empty video search. Cache hits, previews, downloads and reuse were already outside the stock search counter. The main PDO connection used UTC even when MySQL defaulted to UTC+05:30.

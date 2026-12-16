@@ -408,7 +408,7 @@ function initSceneMedia(studio) {
             const repeat = studio.repeat !== 'allow' && usedIds(scene).map(Number).includes(Number(item.asset_id));
             return matches + (shape === desired ? 9 : 0) - (repeat ? 15 : 0) - (studio.repeat === 'recent' && Number(item.recent) ? 10 : 0);
         };
-        return {...result, items: [...result.items].sort((a, b) => score(b) - score(a)), tab: next, q, page};
+        return {...result, items: [...result.items].sort((a, b) => score(b) - score(a)), tab: next, q, page, aspect};
     }
 
     function showResults(page, append = false) {
@@ -438,7 +438,7 @@ function initSceneMedia(studio) {
                 : (isStock ? 'Pixabay stock' : sourceLabel(item.source)),
                 item.width ? item.width + ' × ' + item.height + (item.width < item.height ? ' · Vertical' : ' · Horizontal') : '',
                 item.duration ? Number(item.duration).toFixed(2) + ' s' : '',
-                item.bytes ? (Number(item.bytes) >= 1048576 ? (Number(item.bytes) / 1048576).toFixed(2) + ' MiB' : Math.max(1, Math.round(Number(item.bytes) / 1024)) + ' KiB') : ''].filter(Boolean).join(' · ');
+                item.bytes ? (isStock && !item.asset_id ? 'Est. ' : '') + (Number(item.bytes) >= 1048576 ? (Number(item.bytes) / 1048576).toFixed(2) + ' MiB' : Math.max(1, Math.round(Number(item.bytes) / 1024)) + ' KiB') : ''].filter(Boolean).join(' · ');
             card.append(label, meta);
             if (isStock) {
                 const credit = document.createElement('a');
@@ -574,7 +574,7 @@ function initSceneMedia(studio) {
                 assignedAsset = data.asset;
                 assign(scene, data.asset, item.product);
             } else {
-                const data = await request('stock_copy', {cache: page.cache, stock_id: item.id, aspect: studio.aspect.value});
+                const data = await request('stock_copy', {cache: page.cache, stock_id: item.id, aspect: page.aspect, rendition: item.rendition});
                 if (!data?.asset?.id) throw new Error('The selected stock asset could not be saved.');
                 item.asset_id = data.asset.id;
                 assignedAsset = data.asset;

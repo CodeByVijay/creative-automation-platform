@@ -119,6 +119,18 @@ function inspect_media(string $path, ?string $expectedKind): array
     return compact('mime', 'kind', 'width', 'height', 'duration') + ['extension' => $extensions[$mime]];
 }
 
+function media_size_label(int $bytes): string
+{
+    return number_format($bytes / 1048576, 2) . ' MiB (' . number_format($bytes) . ($bytes === 1 ? ' byte)' : ' bytes)');
+}
+
+function media_size_error(array $limits, int $limit, ?int $bytes, string $sizeLabel = 'File size'): string
+{
+    $reason = array_search($limit, $limits, true);
+    return ucfirst($reason) . ' allows ' . media_size_label(max(0, $limit)) . ' for this file.'
+        . ($bytes !== null ? ' ' . $sizeLabel . ' is ' . media_size_label($bytes) . '.' : '');
+}
+
 function save_media_file(PDO $db, int $admin, string $source, string $sourceKey, string $title, string $tags, array $metadata,
     ?array $provider = null, ?string $remoteUrl = null, ?string $upload = null, ?string $expectedKind = null): int
 {
@@ -140,16 +152,20 @@ function save_media_file(PDO $db, int $admin, string $source, string $sourceKey,
             return (int) $existing['id'];
         }
         $settings = app_settings($db);
-        $limit = (int) $settings['media_max_mb'] * 1048576;
+        $workspaceCapacity = (int) $settings['media_storage_mb'] * 1048576;
         $sum = $db->prepare('SELECT COALESCE(SUM(bytes),0) FROM media_assets');
         $sum->execute();
-        $remaining = (int) $settings['media_storage_mb'] * 1048576 - (int) $sum->fetchColumn();
+        $limits = [
+            'the workspace Maximum Media File setting' => (int) $settings['media_max_mb'] * 1048576,
+            'remaining workspace storage (capacity ' . media_size_label($workspaceCapacity) . ')' => $workspaceCapacity - (int) $sum->fetchColumn(),
+        ];
         if ($provider) {
             $options = stock_options($provider['stock_options']);
-            $limit = min($limit, $options['max_mb'] * 1048576);
+            $limits['the provider’s Maximum Download setting'] = (int) $options['max_mb'] * 1048576;
+            $providerCapacity = (int) $options['storage_mb'] * 1048576;
             $sum = $db->prepare('SELECT COALESCE(SUM(bytes),0) FROM media_assets WHERE provider_id=?');
             $sum->execute([$providerId]);
-            $remaining = min($remaining, $options['storage_mb'] * 1048576 - (int) $sum->fetchColumn());
+            $limits['remaining provider storage (capacity ' . media_size_label($providerCapacity) . ')'] = $providerCapacity - (int) $sum->fetchColumn();
             $count = $db->prepare("SELECT COUNT(*) FROM media_usage_logs WHERE provider_id=? AND action='download'
                 AND status IN ('pending','success') AND created_at>=UTC_TIMESTAMP()-INTERVAL 24 HOUR");
             $count->execute([$providerId]);
@@ -158,25 +174,39 @@ function save_media_file(PDO $db, int $admin, string $source, string $sourceKey,
             }
         }
         $free = @disk_free_space($directory);
-        if ($free === false || $remaining < 1 || $free <= 16 * 1048576) throw new InvalidArgumentException('Private media storage is full or unavailable.');
-        $limit = (int) min($limit, $remaining, $free - 16 * 1048576);
+        if ($free === false) throw new InvalidArgumentException('The server could not check free disk space for private media storage.');
+        $limits['the available server disk space after the 16 MiB reserve'] = (int) $free - 16 * 1048576;
+        $limit = min($limits);
+        if ($limit < 1) throw new InvalidArgumentException(media_size_error($limits, $limit, $metadata['source_bytes'] ?? null, 'Estimated file size'));
         if ($remoteUrl !== null) {
-            if ((int) ($metadata['source_bytes'] ?? 0) > $limit) throw new InvalidArgumentException('This file exceeds the available download or storage limit.');
             $usage = media_usage($db, $admin, $providerId, 'download', 'pending');
             $file = @fopen($temporary, 'xb');
             if ($file === false) throw new InvalidArgumentException('The media download could not open private storage.');
             try {
                 media_https_get($remoteUrl, '', (int) ($options['download_timeout'] ?? 25), $limit, $file);
+            } catch (StockRequestError $error) {
+                if ($error->diagnostic !== 'response_size') throw $error;
+                throw new StockRequestError(media_size_error($limits, $limit, $error->responseBytes,
+                    $error->sizeDeclared ? 'Download size reported by the media host' : 'File size so far'), 'response_size');
             } finally {
                 fclose($file);
             }
-        } elseif ($upload === null || !is_uploaded_file($upload) || filesize($upload) > $limit || !@move_uploaded_file($upload, $temporary)) {
-            throw new InvalidArgumentException('The upload exceeded a size limit or could not be saved.');
+        } else {
+            if ($upload === null || !is_uploaded_file($upload)) throw new InvalidArgumentException('Choose a file to upload.');
+            $bytes = filesize($upload);
+            if ($bytes > $limit) throw new InvalidArgumentException(media_size_error($limits, $limit, $bytes));
+            if (!@move_uploaded_file($upload, $temporary)) throw new InvalidArgumentException('The upload could not be saved to private storage.');
         }
         if (!@chmod($temporary, 0600)) throw new InvalidArgumentException('Private file permissions could not be set.');
         $bytes = (int) filesize($temporary);
-        if ($bytes < 1 || $bytes > $limit) throw new InvalidArgumentException('The file is empty or exceeded the allowed size.');
+        if ($bytes < 1) throw new InvalidArgumentException('The media file is empty.');
+        if ($bytes > $limit) throw new InvalidArgumentException(media_size_error($limits, $limit, $bytes));
         $info = inspect_media($temporary, $expectedKind);
+        if ($expectedKind === 'video' && isset($metadata['source_width'], $metadata['source_height'])
+            && ($info['width'] !== $metadata['source_width'] || $info['height'] !== $metadata['source_height'])) {
+            throw new InvalidArgumentException('The media host delivered ' . $info['width'] . ' × ' . $info['height'] . ' video. The selected result was '
+                . $metadata['source_width'] . ' × ' . $metadata['source_height'] . '. Search again to refresh the result.');
+        }
         $fileName = bin2hex(random_bytes(16)) . '.' . $info['extension'];
         $destination = $directory . '/' . $fileName;
         if (!@rename($temporary, $destination)) throw new InvalidArgumentException('The media file could not be saved.');
