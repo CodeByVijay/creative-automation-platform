@@ -14,7 +14,7 @@ $args = [$admin['id'], $before];
 if ($filter && $filter !== 'rendering') $args[] = $filter;
 $query = $db->prepare("SELECT id,draft_id,campaign_name,aspect_ratio,status,stage,progress,attempts,scheduled_at,error_message,
     output_dir,output_bytes,thumbnail_bytes, JSON_UNQUOTE(JSON_EXTRACT(snapshot,'$.encoding.render_output_folder')) AS folder,
-    JSON_EXTRACT(snapshot,'$.encoding.render_attempts') AS max_attempts
+    JSON_UNQUOTE(JSON_EXTRACT(snapshot,'$.encoding.render_attempts')) AS max_attempts
     FROM render_jobs WHERE admin_id=? AND id<?" . $clause . ' ORDER BY id DESC LIMIT 51');
 $query->execute($args);
 $jobs = $query->fetchAll(PDO::FETCH_ASSOC);
@@ -44,7 +44,8 @@ include __DIR__ . '/../includes/header.php';
     <div data-queue-notice hidden></div>
     <div class="row row-cols-1 row-cols-lg-2 g-3">
         <?php foreach ($jobs as $row):
-            $job = render_public_job($row, $defaults['timezone']);
+            $job = render_public_job($row, $defaults['timezone'], (int) $defaults['render_attempts']);
+            $maxAttempts = (int) $job['max_attempts'];
             $resume = app_url('videos/create.php?draft=' . $row['draft_id'] . '&step=6');
             $pending = in_array($row['status'], ['queued','scheduled'], true);
             $running = in_array($row['status'], ['preparing','rendering','finalizing'], true);
@@ -61,7 +62,7 @@ include __DIR__ . '/../includes/header.php';
                             <img class="co-render-thumb mb-2" loading="lazy" src="<?= e($job['thumbnail']) ?>" alt="Frame from the completed video">
                         <?php endif; ?>
                         <div data-render-stage class="small fw-semibold"><?= e($label . ($row['stage'] && $row['stage'] !== $label ? ' · ' . $row['stage'] : '')) ?></div>
-                        <div class="small text-muted">Eligible <?= e($job['scheduled']) ?> · Attempts <?= (int) $row['attempts'] ?>/<?= (int) $row['max_attempts'] ?> <strong data-render-progress><?= $row['progress'] === null ? '' : (int) $row['progress'] . '%' ?></strong></div>
+                        <div class="small text-muted">Eligible <?= e($job['scheduled']) ?> · Attempts <?= (int) $row['attempts'] ?>/<?= $maxAttempts ?> <strong data-render-progress><?= $row['progress'] === null ? '' : (int) $row['progress'] . '%' ?></strong></div>
                         <?php if ($row['error_message']): ?>
                             <div class="alert alert-<?= $row['status'] === 'failed' ? 'danger' : 'warning' ?> small mt-2 mb-0" role="status">
                                 <i class="bi <?= $row['status'] === 'failed' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill' ?> me-1"></i><?= e($row['error_message']) ?>
@@ -72,12 +73,15 @@ include __DIR__ . '/../includes/header.php';
                             <?php if (isset($job['download'])): ?>
                                 <a class="btn btn-outline-secondary btn-sm" href="<?= e($job['download']) ?>">Download MP4</a>
                             <?php endif; ?>
+                            <?php if (isset($job['diagnostic_url'])): ?>
+                                <a class="btn btn-outline-secondary btn-sm" href="<?= e($job['diagnostic_url']) ?>">Failure Details</a>
+                            <?php endif; ?>
                             <?php if ($pending): ?>
                                 <button type="button" class="btn btn-outline-secondary btn-sm" data-job-action="reschedule">Reschedule</button>
                             <?php endif; ?>
                             <?php if ($pending || $running): ?>
                                 <button type="button" class="btn btn-outline-danger btn-sm" data-job-action="cancel">Cancel Job</button>
-                            <?php elseif ($row['status'] === 'failed' && (int) $row['attempts'] < (int) $row['max_attempts']): ?>
+                            <?php elseif ($row['status'] === 'failed' && (int) $row['attempts'] < $maxAttempts): ?>
                                 <button type="button" class="btn btn-outline-primary btn-sm" data-job-action="retry">Retry Same Video</button>
                             <?php endif; ?>
                         </div>

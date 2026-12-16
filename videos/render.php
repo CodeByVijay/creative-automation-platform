@@ -18,7 +18,7 @@ try {
             $query->execute(array_merge([$admin], $ids));
             $result = ['jobs' => $query->fetchAll(PDO::FETCH_ASSOC)];
         } else {
-            $result = ['job' => render_public_job(render_job_state($db, $admin, $draft, $id), $settings['timezone'])];
+            $result = ['job' => render_public_job(render_job_state($db, $admin, $draft, $id), $settings['timezone'], (int) $settings['render_attempts'])];
         }
     } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_csrf();
@@ -96,8 +96,19 @@ try {
                     ->execute([$schedule['at'] > gmdate('Y-m-d H:i:s') ? 'scheduled' : 'queued', $schedule['at'], $mode, $schedule['until'], json_encode($schedule['window'], JSON_THROW_ON_ERROR), $id]);
             } elseif ($action === 'retry' && $job['status'] === 'failed') {
                 $snapshot = json_decode($job['snapshot'], true, 32, JSON_THROW_ON_ERROR);
-                if ((int) $job['attempts'] >= (int) $snapshot['encoding']['render_attempts']) {
+                $maxAttempts = max(1, (int) ($snapshot['encoding']['render_attempts'] ?? $settings['render_attempts']));
+                if ((int) $job['attempts'] >= $maxAttempts) {
                     throw new InvalidArgumentException('This job reached its attempt limit. Fix the issue, then review and render another version.');
+                }
+                render_checked_asset('voiceovers', $snapshot['voice'] ?? [], 'The saved narration file is no longer available. Review and render a new version.');
+                foreach ($snapshot['scenes'] ?? [] as $index => $scene) {
+                    render_checked_asset('media', $scene['asset'] ?? [], 'The saved media file for scene ' . ($index + 1) . ' is no longer available. Review and render a new version.');
+                }
+                if (!empty($snapshot['logo'])) {
+                    render_checked_asset('media', $snapshot['logo'], 'The saved logo file is no longer available. Review and render a new version.');
+                }
+                if (!empty($snapshot['music'])) {
+                    render_checked_asset('music', $snapshot['music'], 'The saved music file is no longer available. Review and render a new version.');
                 }
                 $check = $db->prepare("SELECT id FROM render_jobs WHERE draft_id=? AND status IN ('scheduled','queued','preparing','rendering','finalizing') LIMIT 1");
                 $check->execute([$draft]);
@@ -110,7 +121,7 @@ try {
             $result = ['id' => $id];
         }
         $db->commit();
-        if (isset($result['id'])) $result['job'] = render_public_job(render_job_state($db, $admin, $draft, $result['id']), $settings['timezone']);
+        if (isset($result['id'])) $result['job'] = render_public_job(render_job_state($db, $admin, $draft, $result['id']), $settings['timezone'], (int) $settings['render_attempts']);
     } else {
         header('Allow: GET, POST');
         http_response_code(405);

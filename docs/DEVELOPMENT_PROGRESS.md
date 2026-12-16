@@ -1,5 +1,23 @@
 # Development Progress
 
+## Phase 4.1.3 — Render Diagnostics, Retry & Preview Crop Fix (v0.4.3)
+
+- **Root Cause & Memory Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:
+  - Traced 47% progress on a 24s 3-scene crossfade job (`600` frames at 25 FPS) to the transition into Scene 2 Pass 2 (`Processing transition and overlays · scene 2 of 3`), immediately after `base-1.mp4` completed.
+  - Because `render_process()` previously discarded stderr and signal info, the exact production FFmpeg error/signal for Job 1 could not be recovered post-facto from the 1-line worker log. Replaced `format=yuv444p` with `format=yuv420p` in the `xfade` filtergraph to halve filtergraph frame memory on 1080×1920 shared-hosting renders.
+- **Sanitized Private Diagnostics ([includes/render_config.php](file:///var/www/html/creativeops-studio/includes/render_config.php), [rendering/worker.php](file:///var/www/html/creativeops-studio/rendering/worker.php), [videos/render_diagnostic.php](file:///var/www/html/creativeops-studio/videos/render_diagnostic.php))**:
+  - Added `RenderProcessException`, `render_sanitize_diagnostic()`, `render_command_summary()`, `render_write_diagnostic()`, and `render_read_diagnostic()` to capture exit codes, signals, stage, progress, input metadata, and bounded sanitized stderr into private `render-logs/job-<id>.json` before `worker_cleanup()` runs.
+  - Added authenticated owner-only viewer and `.txt` download at `videos/render_diagnostic.php`.
+- **Retry & Max Attempts Fix ([includes/render_jobs.php](file:///var/www/html/creativeops-studio/includes/render_jobs.php), [rendering/queue.php](file:///var/www/html/creativeops-studio/rendering/queue.php), [videos/render.php](file:///var/www/html/creativeops-studio/videos/render.php), [assets/js/render.js](file:///var/www/html/creativeops-studio/assets/js/render.js))**:
+  - Fixed `JSON_EXTRACT(snapshot,'$.encoding.render_attempts')` returning quoted `"3"` (cast to `0` in PHP) by using `JSON_UNQUOTE(...)` with settings fallback, casting numeric encoding fields to `int` in `render_snapshot()`, validating saved snapshot assets on `retry` without paid API calls, and exposing `max_attempts`, **Retry Same Video**, and **Failure Details** in both `rendering/queue.php` and Step 6.
+- **Live Frame Preview Crop Fix ([assets/js/scene-media.js](file:///var/www/html/creativeops-studio/assets/js/scene-media.js), [videos/create.php](file:///var/www/html/creativeops-studio/videos/create.php), [assets/css/app.css](file:///var/www/html/creativeops-studio/assets/css/app.css))**:
+  - Added `change` listener alongside `input` on `[data-scene-edit]`, synced `previewIndex` when `fit` changes, reused the existing media element in `#previewMediaLayer`, and set `preload="auto"` with `loadeddata` frame seek for `<video>` previews.
+- **Verification**:
+  - PHP 8.5.4 syntax lint (`php -l`) passed across all 69 application PHP files; `node --check` passed across all 6 `assets/js/*.js` files.
+  - End-to-end `render_compose()` test with FFmpeg 8.0.1 rendered a 24.00s `1080x1920` H.264/AAC MP4 (`526,094` bytes, `600` frames, `yuv420p`, `3,409`-byte thumbnail) in `18.81s` (`389.6 MiB` peak RSS) from three horizontal `1280x720` clips (`fit = 'crop'`), `crossfade`, mixed Hindi/English ASS subtitles, `23.84s` narration, and a mock `qrencode` PNG overlay.
+  - Failure diagnostic test confirmed `RenderProcessException` (`category = 'invalid_media'`, `exit = 183`) wrote `render-logs/job-99.json` with private paths redacted to `[private]`.
+  - **Environment Limitations**: FFmpeg 7.1.6, live `qrencode` 4.1.1, a running MySQL/Apache cPanel host with 1 GB RAM LVE limits, and headless Chromium browser interaction for Live Frame Preview / Queue UI were not available in this sandbox.
+
 ## Phase 4.1.1 — Bundled Font Fallback, Custom QRencode & Diagnostics (v0.4.1)
 
 - **Explicit Bundled Latin + Devanagari Font Runs ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**: `render_write_subtitles()` splits subtitle, business name, CTA, and website text into Devanagari (`\p{Devanagari}\x{200C}\x{200D}\x{1CD0}-\x{1CFF}`) and non-Devanagari runs, explicitly selecting `{\fnNoto Sans}` for Latin/digits/punctuation/symbols (`₹`, `•`) and `{\fn<configured Devanagari font>}` (`Noto Sans Devanagari` or `Noto Serif Devanagari`) for Devanagari, eliminating Latin boxes when system Fontconfig is empty.

@@ -181,13 +181,13 @@ function render_stage_video(array $snapshot, string $work, float $deadline, call
         $stage = "Applying branding and subtitles · scene $number of $total";
         if ($multiPass && $i > 0 && $scene['frames'] >= 4) {
             $prior = $snapshot['scenes'][$i - 1]['frames'];
-            $transitionSeconds = min(.4, ($scene['frames'] - 1) / $fps, $prior / $fps);
+            $transitionSeconds = sprintf('%.6F', min(.4, ($scene['frames'] - 1) / $fps, $prior / $fps));
             $tail = max(0, ($prior - 1) / $fps - .000001);
             $inputs = array_merge($inputs, render_input($previous, ['-ss', sprintf('%.6F', $tail)]));
             $inputCount++;
             $type = $transition === 'slide' ? 'slideup' : 'fade';
-            $graph = "[0:v]format=yuv444p,settb=AVTB,setpts=PTS-STARTPTS[incoming];"
-                . "[1:v]trim=end_frame=1,tpad=stop_mode=clone:stop_duration=$transitionSeconds,format=yuv444p,settb=AVTB,setpts=PTS-STARTPTS[outgoing];"
+            $graph = "[0:v]format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[incoming];"
+                . "[1:v]trim=end_frame=1,tpad=stop_mode=clone:stop_duration=$transitionSeconds,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[outgoing];"
                 . "[outgoing][incoming]xfade=transition=$type:duration=$transitionSeconds:offset=0[frame]";
             $stage = "Processing transition and overlays · scene $number of $total";
         }

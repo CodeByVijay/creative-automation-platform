@@ -134,6 +134,8 @@ function worker_render(PDO $db, array $job, array $liveSettings): void
     $started = microtime(true);
     $work = $output = null;
     $published = false;
+    $lastStage = 'Preparing assets';
+    $lastPercent = null;
     try {
         foreach (['ffmpeg', 'ffprobe', 'qrencode'] as $binary) {
             $name = 'render_' . $binary;
@@ -147,10 +149,15 @@ function worker_render(PDO $db, array $job, array $liveSettings): void
         $statusQuery = $db->prepare('SELECT status FROM render_jobs WHERE id=? AND run_key=?');
         $update = $db->prepare("UPDATE render_jobs SET status=?,stage=?,progress=COALESCE(GREATEST(COALESCE(progress,0),?),progress),
             heartbeat_at=UTC_TIMESTAMP() WHERE id=? AND run_key=? AND status IN ('preparing','rendering','finalizing')");
-        $progress = static function ($status, $stage, $percent) use ($db, $liveSettings, $workDir, $work, $output, $id, $token, $statusQuery, $update): void {
+        $progress = static function ($status, $stage, $percent) use ($db, $liveSettings, $workDir, $work, $output, $id, $token, $statusQuery, $update, &$lastStage, &$lastPercent): void {
             $statusQuery->execute([$id, $token]);
             if (!in_array($statusQuery->fetchColumn(), ['preparing','rendering','finalizing'], true)) {
                 throw new InvalidArgumentException('Rendering was cancelled.');
+            }
+            $lastStage = (string) $stage;
+            if ($percent !== null) {
+                $capped = min(99, (int) floor($percent));
+                $lastPercent = $lastPercent === null ? $capped : max($lastPercent, $capped);
             }
             render_space($db, $liveSettings, [$work, $output], worker_usage($workDir));
             $update->execute([$status, $stage, $percent === null ? null : min(99, (int) floor($percent)), $id, $token]);
@@ -180,10 +187,57 @@ function worker_render(PDO $db, array $job, array $liveSettings): void
     } catch (Throwable $error) {
         if ($db->inTransaction()) $db->rollBack();
         $message = $error instanceof InvalidArgumentException ? $error->getMessage() : 'A worker error stopped rendering. Check the worker log and server configuration.';
+        $category = $error instanceof RenderProcessException ? $error->category : ($error instanceof InvalidArgumentException ? 'validation' : 'worker_error');
+        $scenesMeta = [];
+        foreach ($snapshot['scenes'] ?? [] as $index => $scene) {
+            $asset = $scene['asset'] ?? [];
+            $scenesMeta[] = [
+                'scene' => $index + 1,
+                'kind' => $asset['kind'] ?? null,
+                'width' => isset($asset['width']) ? (int) $asset['width'] : null,
+                'height' => isset($asset['height']) ? (int) $asset['height'] : null,
+                'frames' => (int) ($scene['frames'] ?? 0),
+                'fit' => $scene['fit'] ?? null,
+                'trim_start' => $scene['trim_start'] ?? null,
+                'trim_end' => $scene['trim_end'] ?? null,
+            ];
+        }
+        render_write_diagnostic($id, [
+            'job_id' => $id,
+            'recorded_at' => gmdate('c'),
+            'stage' => $lastStage,
+            'progress' => $lastPercent,
+            'category' => $category,
+            'error_message' => $message,
+            'exit_code' => $error instanceof RenderProcessException ? $error->exitCode : null,
+            'signal' => $error instanceof RenderProcessException ? $error->signal : null,
+            'command' => $error instanceof RenderProcessException ? $error->commandSummary : '',
+            'stderr' => $error instanceof RenderProcessException ? $error->stderr : '',
+            'input_metadata' => [
+                'aspect' => $snapshot['aspect'] ?? null,
+                'width' => $snapshot['width'] ?? null,
+                'height' => $snapshot['height'] ?? null,
+                'fps' => $snapshot['fps'] ?? null,
+                'duration' => $snapshot['duration'] ?? null,
+                'voice_seconds' => $snapshot['voice']['seconds'] ?? null,
+                'transition' => $snapshot['preferences']['transition'] ?? null,
+                'subtitle' => $snapshot['preferences']['subtitle'] ?? null,
+                'qr' => !empty($snapshot['preferences']['qr']),
+                'branding' => !empty($snapshot['preferences']['branding']),
+                'threads' => (int) ($settings['render_threads'] ?? 1),
+                'preset' => $settings['render_preset'] ?? null,
+                'scenes' => $scenesMeta,
+            ],
+        ]);
         $update = $db->prepare("UPDATE render_jobs SET status='failed',stage='Failed',error_message=?,finished_at=UTC_TIMESTAMP()
             WHERE id=? AND run_key=? AND status IN ('preparing','rendering','finalizing')");
-        $update->execute([$message, $id, $token]);
-        if ($update->rowCount()) fwrite(STDERR, gmdate('c') . " Job $id failed. " . $message . "\n");
+        $update->execute([substr($message, 0, 255), $id, $token]);
+        if ($update->rowCount()) {
+            $detail = $error instanceof RenderProcessException
+                ? ' [stage=' . $lastStage . ', category=' . $category . ($error->exitCode !== null ? ', exit=' . $error->exitCode : '') . ($error->signal !== null ? ', signal=' . $error->signal : '') . ']'
+                : ' [stage=' . $lastStage . ']';
+            fwrite(STDERR, gmdate('c') . " Job $id failed. " . $message . $detail . "\n");
+        }
     } finally {
         if ($work !== null) worker_cleanup($work, $key);
         if (!$published && $output !== null) {

@@ -89,7 +89,8 @@ function initCampaignRender(studio) {
         title.textContent = renderStatusText(current);
         const info = document.createElement('div');
         info.className = 'text-muted';
-        info.textContent = 'Eligible ' + current.scheduled + ' · Attempts ' + current.attempts;
+        const attemptsText = current.max_attempts ? current.attempts + '/' + current.max_attempts : String(current.attempts);
+        info.textContent = 'Eligible ' + current.scheduled + ' · Attempts ' + attemptsText;
         output.replaceChildren(title, info);
         if (current.progress !== null) {
             const progress = document.createElement('progress');
@@ -104,6 +105,39 @@ function initCampaignRender(studio) {
             box.className = 'text-danger my-2';
             box.textContent = current.error_message;
             output.append(box);
+        }
+        if (current.status === 'failed') {
+            const actions = document.createElement('div');
+            actions.className = 'd-flex flex-wrap gap-2 mt-2';
+            if (current.max_attempts && Number(current.attempts) < Number(current.max_attempts)) {
+                const retryBtn = document.createElement('button');
+                retryBtn.type = 'button';
+                retryBtn.className = 'btn btn-outline-primary btn-sm';
+                retryBtn.textContent = 'Retry Same Video';
+                retryBtn.addEventListener('click', async () => {
+                    retryBtn.disabled = true;
+                    try {
+                        const params = data('retry');
+                        params.set('job_id', current.id);
+                        const result = await requestRender(studio.endpoint, params);
+                        showJob(result.job);
+                        window.CreativeOps.renderAlert(element('renderActionNotice'), 'success', 'The same video was queued for retry.', 'Retry Queued');
+                        void refresh();
+                    } catch (error) {
+                        window.CreativeOps.renderAlert(element('renderActionNotice'), 'danger', error.message, 'Retry Failed');
+                        retryBtn.disabled = false;
+                    }
+                });
+                actions.append(retryBtn);
+            }
+            if (current.diagnostic_url) {
+                const diagLink = document.createElement('a');
+                diagLink.href = current.diagnostic_url;
+                diagLink.className = 'btn btn-outline-secondary btn-sm';
+                diagLink.textContent = 'Failure Details';
+                actions.append(diagLink);
+            }
+            if (actions.children.length) output.append(actions);
         }
         if (current.playback) {
             const video = document.createElement('video');

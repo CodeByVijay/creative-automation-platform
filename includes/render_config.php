@@ -1,6 +1,83 @@
 <?php
 require_once __DIR__ . '/private_assets.php';
 
+class RenderProcessException extends InvalidArgumentException
+{
+    public function __construct(
+        string $message,
+        public readonly string $category = 'process_error',
+        public readonly ?int $exitCode = null,
+        public readonly ?int $signal = null,
+        public readonly string $stderr = '',
+        public readonly string $commandSummary = ''
+    ) {
+        parent::__construct($message);
+    }
+}
+
+function render_sanitize_diagnostic(string $text): string
+{
+    $replacements = [];
+    try {
+        $privateRoot = private_asset_directory('', false);
+        if ($privateRoot !== '') {
+            $replacements[$privateRoot] = '[private]';
+        }
+    } catch (Throwable $ignored) {
+    }
+    $appRoot = realpath(dirname(__DIR__)) ?: dirname(__DIR__);
+    $replacements[$appRoot] = '[app]';
+    $text = strtr($text, $replacements);
+    $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', ' ', $text) ?? $text;
+    $text = trim($text);
+    if (strlen($text) > 16384) {
+        $text = "...(truncated)\n" . substr($text, -16384);
+    }
+    return $text;
+}
+
+function render_command_summary(array $arguments): string
+{
+    if (!$arguments) return '';
+    $parts = $arguments;
+    $parts[0] = basename((string) $parts[0]);
+    return substr(render_sanitize_diagnostic(implode(' ', array_map('strval', $parts))), 0, 1024);
+}
+
+function render_diagnostic_path(int $jobId): ?string
+{
+    if ($jobId < 1) return null;
+    try {
+        return private_asset_directory('render-logs', true) . '/job-' . $jobId . '.json';
+    } catch (Throwable $ignored) {
+        return null;
+    }
+}
+
+function render_write_diagnostic(int $jobId, array $payload): void
+{
+    $path = render_diagnostic_path($jobId);
+    if ($path === null) return;
+    $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if (!is_string($json)) return;
+    if (strlen($json) > 32768) {
+        $payload['stderr'] = substr((string) ($payload['stderr'] ?? ''), -8192);
+        $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!is_string($json)) return;
+    }
+    @file_put_contents($path, $json, LOCK_EX);
+}
+
+function render_read_diagnostic(int $jobId): ?array
+{
+    $path = render_diagnostic_path($jobId);
+    if ($path === null || !is_file($path) || !is_readable($path) || realpath($path) !== $path) return null;
+    $raw = @file_get_contents($path);
+    if (!is_string($raw) || $raw === '') return null;
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : null;
+}
+
 // Labels and bounds shared by the settings page and server-side validation.
 function render_fields(): array
 {
@@ -93,7 +170,17 @@ function render_process(array $arguments, ?string $directory, float $deadline, ?
             }
             $status = proc_get_status($process);
             $now = microtime(true);
-            if ($now >= $deadline) throw new InvalidArgumentException('Rendering reached its time limit. Check the source files or increase the limit in Render Settings.');
+            if ($now >= $deadline) {
+                $diagnostic .= (string) stream_get_contents($pipes[2], 8192);
+                throw new RenderProcessException(
+                    'Rendering reached its time limit. Check the source files or increase the limit in Render Settings.',
+                    'timeout',
+                    null,
+                    null,
+                    render_sanitize_diagnostic($diagnostic),
+                    render_command_summary($arguments)
+                );
+            }
             if ($tick && $now >= $nextTick) {
                 $tick($seconds);
                 $nextTick = $now + 2;
@@ -101,17 +188,40 @@ function render_process(array $arguments, ?string $directory, float $deadline, ?
             if ($status['running']) usleep(75000);
         } while ($status['running']);
         $output = substr($output . (string) stream_get_contents($pipes[1]), -262144);
-        if ($status['exitcode'] !== 0) {
-            $diagnostic .= (string) stream_get_contents($pipes[2], 8192);
-            // Map known errors to fixed messages. Raw output can contain paths and media metadata.
-            $message = match (true) {
-                (bool) preg_match('/No space left|Disk quota exceeded/i', $diagnostic) => 'The server ran out of private disk space or account quota.',
-                (bool) preg_match('/Permission denied/i', $diagnostic) => 'Check PHP access to the private files and configured executable.',
-                (bool) preg_match('/Unknown encoder|No such filter|Filter not found/i', $diagnostic) => 'An encoder or filter is missing. Run the Rendering Environment test.',
-                (bool) preg_match('/invalid data|error while decoding|moov atom not found/i', $diagnostic) => 'A source file is damaged or uses an unsupported format. Replace it before rendering.',
-                default => 'The rendering tool could not process the selected input. Check its format and run the environment test.',
+        $signaled = !empty($status['signaled']);
+        $exitCode = isset($status['exitcode']) ? (int) $status['exitcode'] : null;
+        $signal = $signaled && isset($status['termsig']) ? (int) $status['termsig'] : null;
+        if ($exitCode !== 0 || $signaled) {
+            $diagnostic = substr($diagnostic . (string) stream_get_contents($pipes[2], 16384), -16384);
+            $cleanStderr = render_sanitize_diagnostic($diagnostic);
+            [$category, $message] = match (true) {
+                (bool) preg_match('/No space left|Disk quota exceeded/i', $diagnostic) => [
+                    'disk_space',
+                    'The server ran out of private disk space or account quota.'
+                ],
+                (bool) preg_match('/Permission denied|Operation not permitted/i', $diagnostic) => [
+                    'permission',
+                    'Check PHP access to the private files and configured executable.'
+                ],
+                ($signal !== null && in_array($signal, [6, 9, 11], true))
+                    || (bool) preg_match('/Cannot allocate memory|out of memory|malloc.*failed|Resource temporarily unavailable|pthread_create.*failed/i', $diagnostic) => [
+                    'memory_resource',
+                    'Rendering ran out of server memory or process limits. Try Hard cut transition or lower resolution.'
+                ],
+                (bool) preg_match('/Unknown encoder|No such filter|Filter not found|Option not found|Error initializing filter/i', $diagnostic) => [
+                    'unsupported_filter',
+                    'An encoder or filter is missing or incompatible. Run the Rendering Environment test.'
+                ],
+                (bool) preg_match('/invalid data|error while decoding|moov atom not found|Could not find codec parameters|Error opening input/i', $diagnostic) => [
+                    'invalid_media',
+                    'A source file is damaged or uses an unsupported format. Replace it before rendering.'
+                ],
+                default => [
+                    'process_error',
+                    'The rendering tool could not process the selected input. Check its format and run the environment test.'
+                ],
             };
-            throw new InvalidArgumentException($message);
+            throw new RenderProcessException($message, $category, $exitCode, $signal, $cleanStderr, render_command_summary($arguments));
         }
         return $output;
     } finally {

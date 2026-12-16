@@ -132,6 +132,11 @@ function render_snapshot(PDO $db, int $admin, int $draft, array $campaign, int $
     $encoding = [];
     try {
         $encoding = array_intersect_key($settings, render_fields());
+        foreach (render_fields() as $key => [$label, $type]) {
+            if (is_array($type) && isset($encoding[$key]) && is_numeric($encoding[$key])) {
+                $encoding[$key] = (int) $encoding[$key];
+            }
+        }
         $encoding['render_ffmpeg'] = render_binary('ffmpeg', $settings['render_ffmpeg']);
         $encoding['render_ffprobe'] = render_binary('ffprobe', $settings['render_ffprobe']);
         $encoding['render_qrencode'] = $preferences['branding'] && $preferences['qr']
@@ -313,7 +318,8 @@ function render_schedule(array $settings, string $mode, string $value, ?DateTime
 function render_job_state(PDO $db, int $admin, int $draft, int $id = 0): ?array
 {
     $query = $db->prepare('SELECT id,draft_id,status,stage,progress,attempts,scheduled_at,schedule_mode,finished_at,error_message,
-        output_dir,run_key,output_bytes,thumbnail_bytes,JSON_UNQUOTE(JSON_EXTRACT(snapshot,\'$.encoding.render_output_folder\')) AS folder
+        output_dir,run_key,output_bytes,thumbnail_bytes,JSON_UNQUOTE(JSON_EXTRACT(snapshot,\'$.encoding.render_output_folder\')) AS folder,
+        JSON_UNQUOTE(JSON_EXTRACT(snapshot,\'$.encoding.render_attempts\')) AS max_attempts
         FROM render_jobs WHERE admin_id=? AND draft_id=? AND (?=0 OR id=?) ORDER BY id DESC LIMIT 1');
     $query->execute([$admin, $draft, $id, $id]);
     return $query->fetch(PDO::FETCH_ASSOC) ?: null;
@@ -334,12 +340,16 @@ function render_output_file(array $job, bool $thumbnail = false): ?string
     return $bytes > 0 && is_file($path) && is_readable($path) && realpath($path) === $path && filesize($path) === $bytes ? $path : null;
 }
 
-function render_public_job(?array $job, string $timezone): ?array
+function render_public_job(?array $job, string $timezone, int $defaultAttempts = 3): ?array
 {
     if (!$job) return null;
     $result = array_intersect_key($job, array_flip(['id','draft_id','status','stage','progress','attempts','error_message']));
+    $result['max_attempts'] = max(1, (int) (($job['max_attempts'] ?? 0) ?: $defaultAttempts));
     $result['scheduled'] = (new DateTimeImmutable($job['scheduled_at'], new DateTimeZone('UTC')))
         ->setTimezone(new DateTimeZone($timezone))->format('D, j M Y · H:i T');
+    if ($job['status'] === 'failed' && render_read_diagnostic((int) $job['id']) !== null) {
+        $result['diagnostic_url'] = app_url('videos/render_diagnostic.php?id=' . (int) $job['id']);
+    }
     if (render_output_file($job)) {
         $url = app_url('videos/render_file.php?id=' . $job['id']);
         $result += ['playback' => $url, 'download' => $url . '&download=1'];

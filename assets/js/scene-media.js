@@ -188,7 +188,7 @@ function initSceneMedia(studio) {
             ? 'Horizontal footage or photography may need cropping for 9:16.' : '';
     }
 
-    function syncTimeline() {
+    function syncTimeline(editedIndex = null) {
         let start = 0;
         Array.from(list.children).forEach((card, index) => {
             const scene = scenes[index];
@@ -343,7 +343,8 @@ function initSceneMedia(studio) {
         batchButton.disabled = batch || copying || saving || !scenes.length;
         document.dispatchEvent(new CustomEvent('studio:media-updated', {
             detail: { scenes: scenes.map(s => ({...s})), totalDuration: start, revision: Number(plan?.revision || 0),
-                saved: Boolean(plan && !contextChanged() && !saving && !copying && savedScenes === JSON.stringify(scenes)) }
+                saved: Boolean(plan && !contextChanged() && !saving && !copying && savedScenes === JSON.stringify(scenes)),
+                editedIndex }
         }));
     }
 
@@ -367,11 +368,15 @@ function initSceneMedia(studio) {
                 const key = input.dataset.sceneEdit;
                 if (key === 'approved') input.checked = Boolean(Number(scene.approved));
                 else input.value = scene[key] ?? '';
-                input.addEventListener('input', () => {
-                    scene[key] = key === 'approved' ? input.checked : input.value;
+                const handleSceneEdit = () => {
+                    const nextValue = key === 'approved' ? input.checked : input.value;
+                    if (scene[key] === nextValue) return;
+                    scene[key] = nextValue;
                     if (['visual', 'narration', 'keywords'].includes(key)) suggestions.delete(scene.scene_key);
-                    syncTimeline();
-                });
+                    syncTimeline(key === 'fit' ? index : null);
+                };
+                input.addEventListener('input', handleSceneEdit);
+                input.addEventListener('change', handleSceneEdit);
             });
             const productOptions = card.querySelector('[data-product-options]');
             const products = activeProducts().filter(product => product.selected || scene.products.includes(product.id));
