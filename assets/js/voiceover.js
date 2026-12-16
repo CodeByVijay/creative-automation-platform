@@ -407,7 +407,8 @@ function initStudioVoiceover(studio) {
             const data = form('quote');
             data.set('kind', kind);
             data.set('voice_id', choice.value);
-            data.set('script_version_id', version || '');
+            const sameScript = text.value.trim() === studio.scriptEditor.value.trim();
+            data.set('script_version_id', version || (sameScript ? studio.getVersion() : '') || '');
             data.set('title', studio.campaignName.value);
             data.set('duration', studio.duration.value);
             data.set('text', text.value);
@@ -485,7 +486,21 @@ function initStudioVoiceover(studio) {
         savedScript.value = saved.version_id;
         if (window.jQuery) window.jQuery(savedScript).trigger('change.select2');
     }
-    document.addEventListener('studio:script-saved', event => addSavedChoice(event.detail));
+    document.addEventListener('studio:new-copy', () => {
+        records = [];
+        useManual();
+        renderHistory();
+    });
+    document.addEventListener('studio:script-saved', event => {
+        addSavedChoice(event.detail);
+        if (event.detail.approved) {
+            version = Number(event.detail.version_id);
+            source.value = 'saved';
+            text.value = studio.scriptEditor.value;
+            updateSource();
+            updateEstimate();
+        }
+    });
     text.addEventListener('input', updateEstimate);
     studio.duration.addEventListener('input', showDurationWarnings);
     refreshButton.addEventListener('click', async () => {

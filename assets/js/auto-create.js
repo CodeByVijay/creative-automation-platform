@@ -493,6 +493,7 @@
                 mTpl.dispatchEvent(new Event('change'));
             }
 
+            if (mName) mName.dispatchEvent(new Event('input'));
             if (includeReviewScript && mScript && el.reviewScriptEditor) {
                 var reviewTxt = el.reviewScriptEditor.value;
                 if (reviewTxt.trim()) {
@@ -500,7 +501,6 @@
                     if (cfg.onScriptSyncedToManual) cfg.onScriptSyncedToManual(state.approved);
                 }
             }
-            if (mName) mName.dispatchEvent(new Event('input'));
         }
 
         function loadScriptIntoReview(text, versionLabel, markApproved) {

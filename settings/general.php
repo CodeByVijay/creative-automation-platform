@@ -17,8 +17,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'daily_video_target' => setting_integer('daily_video_target', 'Daily video target', 1, 1000),
             'monthly_budget_inr' => setting_decimal('monthly_budget_inr', 'Monthly budget', 0, 100000000, 2, false),
             'aspect_ratio' => setting_choice('aspect_ratio', 'aspect ratio', aspect_ratios()),
-            'video_width' => setting_integer('video_width', 'Video width', 144, 4320),
-            'video_height' => setting_integer('video_height', 'Video height', 144, 4320),
+            'video_width' => setting_integer('video_width', 'Video width', 144, 1920),
+            'video_height' => setting_integer('video_height', 'Video height', 144, 1920),
             'timezone' => setting_choice('timezone', 'timezone', $timezones),
             'simultaneous_renders' => setting_integer('simultaneous_renders', 'Simultaneous renders', 1, 10),
             'render_schedule' => setting_choice('render_schedule', 'render schedule', $schedules),
@@ -98,8 +98,8 @@ settings_alert($error);
                     settings_input('typical_max', 'Typical Maximum (Seconds) *', $values['typical_max'], 'number', 'min="15" max="90" required', 'Supported: 15–90s. Must be >= Default Duration (Recommended: 40s).');
                     settings_select('aspect_ratio', 'Default Aspect Ratio *', $values['aspect_ratio'], aspect_ratios());
                     settings_select('timezone', 'Timezone *', $values['timezone'], $timezones);
-                    settings_input('video_width', 'Frame Width (Pixels) *', $values['video_width'], 'number', 'min="144" max="4320" step="2" required', 'Even number (144–4320). 9:16 = 1080, 1:1 = 1080, 16:9 = 1920.');
-                    settings_input('video_height', 'Frame Height (Pixels) *', $values['video_height'], 'number', 'min="144" max="4320" step="2" required', 'Even number (144–4320). 9:16 = 1920, 1:1 = 1080, 16:9 = 1080.');
+                    settings_input('video_width', 'Frame Width (Pixels) *', $values['video_width'], 'number', 'min="144" max="1920" step="2" required', 'Even number (144–1920). 9:16 = 1080, 1:1 = 1080, 16:9 = 1920.');
+                    settings_input('video_height', 'Frame Height (Pixels) *', $values['video_height'], 'number', 'min="144" max="1920" step="2" required', 'Even number (144–1920). 9:16 = 1920, 1:1 = 1080, 16:9 = 1080.');
                     settings_input('monthly_budget_inr', 'Monthly API Budget (INR) *', $values['monthly_budget_inr'], 'number', 'min="0" max="100000000" step="0.01" required', 'Total monthly cap across all AI & voice APIs (0–100,000,000). Recommended: ₹100–₹500 for testing.');
                     ?>
                     <div class="col-12"><h3 class="h6 fw-bold pt-3 border-top mb-0">Media Sources</h3></div>

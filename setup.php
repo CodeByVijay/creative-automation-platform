@@ -8,9 +8,10 @@ require_once __DIR__ . '/includes/private_assets.php';
 
 $requiredTables = [
     'activity_logs', 'admin_users', 'ai_models', 'api_providers', 'api_usage_logs',
-    'app_settings', 'brand_settings', 'login_attempts', 'product_source_config',
+    'app_settings', 'brand_settings', 'login_attempts', 'product_source_config', 'product_source_drafts',
     'prompt_templates', 'script_drafts', 'script_versions', 'voice_configurations', 'voiceover_generations',
     'media_assets', 'campaign_media_plans', 'campaign_media_scenes', 'stock_search_cache', 'media_usage_logs',
+    'render_music', 'campaign_render_preferences', 'render_jobs', 'render_job_media',
 ];
 $requiredExtensions = ['pdo_mysql', 'fileinfo', 'curl', 'sodium', 'mbstring', 'session', 'openssl'];
 

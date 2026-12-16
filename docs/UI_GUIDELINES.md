@@ -47,3 +47,10 @@
   - **Mandatory Human Gates**: Enforce `#autoScriptReviewPanel` (Script Review & Approval) before paid voiceover/media steps, and Final Video Review before rendering.
   - **Safe Revisions & Provider Fallback**: Editing an approved script must show `Re-approval Required` and affected downstream assets without deleting assets or triggering paid calls. Provider errors must preserve brief/script and offer Retry, Manual, and Saved fallbacks.
 - **Future AI Auto Create Pipeline**: `Campaign Brief → Generate, Enter or Select Script → Review & Approve Script (Human Gate) → Automatic Voiceover → Automatic Scene Planning → Smart Media Selection → Branding & Subtitles → Final Video Review (Human Gate) → Render & Download MP4`.
+
+## Phase 4.1 Render Review
+
+- The Step 5 browser preview displays basic composition. Save branding and audio before final approval. Timing adjustments and the final resolution appear in the server-verified dialog.
+- Keep server validation failures visible in the scheduling dialog with a link to the affected step. Render Now, Render Overnight and Choose Date and Time share the explicit approval checkbox.
+- Treat queued, scheduled and active jobs as separate states. Show percentage only from worker progress or completed processing milestones. Stop polling at terminal states. Use real thumbnails and authenticated playback and download links for available videos.
+- The waveform displays peaks measured from the selected audio file. Sources without samples retain the voiceover label.

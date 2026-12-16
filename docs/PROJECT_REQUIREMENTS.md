@@ -34,8 +34,14 @@ CreativeOps Studio is a private Core PHP workspace for AI-assisted marketing vid
 - Offer product galleries, uploaded assets, approved reusable media, and Pixabay search from the scene picker. Use simple keyword and orientation preferences to guide manual selection. Preserve source and license information and keep stock distinct from real product photographs. [Pixabay API](https://pixabay.com/api/docs/) · [Content License](https://pixabay.com/service/license-summary/)
 - Store binary assets outside public document roots. Stream selected files to validated private storage, enforce byte and disk quotas, and serve files through owner-authorized endpoints. Keep the product catalog SELECT-only.
 
-## Later Phases
+## Phase 4.1 Rendering
 
-- Reuse the same DNS, public-address and TLS protections for future provider and media adapters. [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
-- Build an FFmpeg render manifest from the saved scene order, selected voiceover, media references, trims and crop or fit preferences.
-- Implement FFmpeg queue workers, cleanup and scheduled rendering appropriate for cPanel hosting with approximately 1 GB RAM and 1 CPU. Poster Studio, standalone Caption Studio and social publishing are outside Phase 2.1.
+- Require server validation and explicit Final Video Review approval against the saved script, measured narration, approved timeline, private files, branding and output settings. Keep each approved snapshot and completed video version.
+- Export H.264/AAC MP4 with FFmpeg using mixed images and videos, timestamped scene subtitles shaped by libass, configurable branding, optional licensed music, and an optional website QR code.
+- Support immediate, overnight and custom-time scheduling. Store scheduling times in UTC and display them in the workspace timezone. Process eligible jobs in a PHP CLI worker with bounded concurrency, actual progress, cancellation, retries and recovery.
+- Keep MP4s and thumbnails outside every document root. Require the owning administrator session for playback, seeking and downloads. Preserve the separate read-only product source and keep rendering independent of provider APIs.
+
+## Phase 4.2 and later
+
+- Connect AI Auto Create to the established saved script, voice selection, approved scene plan and final approval flow. Preserve the paid-operation authorization and the two human approval gates.
+- Reuse the DNS, public-address and TLS protections for future provider and media adapters. Poster Studio, standalone Caption Studio and social publishing remain future scope. [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)

@@ -245,6 +245,14 @@ function delete_unused_media(PDO $db, int $admin, int $id): void
         $query = $db->prepare('SELECT 1 FROM campaign_media_scenes WHERE media_id=? LIMIT 1 LOCK IN SHARE MODE');
         $query->execute([$id]);
         if ($query->fetchColumn()) throw new InvalidArgumentException('This asset is assigned to a saved scene. Remove the assignment first.');
+        // Detect the render schema on installations applying the upgrade in stages.
+        $query = $db->prepare("SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='render_job_media'");
+        $query->execute();
+        if ($query->fetchColumn()) {
+            $query = $db->prepare('SELECT 1 FROM render_job_media WHERE media_id=? LIMIT 1 LOCK IN SHARE MODE');
+            $query->execute([$id]);
+            if ($query->fetchColumn()) throw new InvalidArgumentException('This file is retained by a render job.');
+        }
         $path = private_asset_file($directory, $name);
         if ($path !== null) {
             $temporary = $path . '.deleting';

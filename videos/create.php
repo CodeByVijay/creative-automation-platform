@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/script_generation.php';
 require_once __DIR__ . '/../includes/voiceover.php';
-require_once __DIR__ . '/../includes/scene_media.php';
+require_once __DIR__ . '/../includes/render_jobs.php';
 $admin = require_admin();
 $db = main_database();
 $loadedDraft = null;
@@ -30,6 +30,18 @@ $brand = $brandQuery->fetch(PDO::FETCH_ASSOC) ?: [
     'business_name' => '', 'website_url' => '', 'primary_color' => '#1E3A8A', 'secondary_color' => '#4F46E5',
     'cta' => '', 'contact' => '', 'subtitle_style' => 'modern_bold', 'logo_url' => '',
 ];
+$renderPrefs = render_preferences($db, $draftId ?: null, $defaults, $brand, $loadedDraft['fields'] ?? [], (int) $admin['id']);
+$preferenceQuery = $db->prepare('SELECT 1 FROM campaign_render_preferences WHERE draft_id=?');
+$preferenceQuery->execute([$draftId ?: null]);
+$hasRenderPreferences = (bool) $preferenceQuery->fetchColumn();
+$musicQuery = $db->prepare('SELECT id,title FROM render_music WHERE admin_id=? ORDER BY title,id');
+$musicQuery->execute([$admin['id']]);
+$musicTracks = $musicQuery->fetchAll(PDO::FETCH_ASSOC);
+$logoQuery = $db->prepare("SELECT id,title FROM media_assets WHERE admin_id=? AND kind='image' AND active=1 ORDER BY title,id");
+$logoQuery->execute([$admin['id']]);
+$renderLogos = $logoQuery->fetchAll(PDO::FETCH_ASSOC);
+$previewLogoUrl = $renderPrefs['logo_id'] ? app_url('libraries/media_file.php?id=' . $renderPrefs['logo_id']) : '';
+
 $duration = max(15, min(90, (int) ($defaults['video_duration'] ?? 35)));
 $typicalMin = max(15, min(90, (int) ($defaults['typical_min'] ?? 30)));
 $typicalMax = max(15, min(90, (int) ($defaults['typical_max'] ?? 40)));
@@ -729,7 +741,7 @@ include __DIR__ . '/../includes/header.php';
                         </div>
                     </div>
                     <div class="small text-muted mt-2 pt-2 border-top">
-                        Steps 4–9 automation &amp; FFmpeg rendering are planned. Once your script is approved, click <strong>Continue in Manual Studio</strong> to complete Voiceover, Timeline, Branding, and Review today.
+                        Once your script is approved, choose <strong>Continue in Manual Studio</strong> to select narration and media, review the video and render an MP4.
                     </div>
                 </div>
             </div>
@@ -828,11 +840,7 @@ include __DIR__ . '/../includes/header.php';
                         <div class="co-preview-scrim"></div>
                         <div class="d-flex align-items-center justify-content-between co-preview-overlay">
                             <span id="previewBrandBadge">
-                                <?php if (!empty($brand['logo_url'])): ?>
-                                    <img src="<?= e($brand['logo_url']) ?>" alt="<?= e($brand['business_name'] ?: 'Brand Logo') ?>" class="co-preview-logo" referrerpolicy="no-referrer">
-                                <?php else: ?>
-                                    <span class="badge text-white" style="font-size: 0.65rem; background-color: <?= e($brand['primary_color'] ?: '#1E3A8A') ?>;"><?= e($brand['business_name'] ?: 'No Brand Name') ?></span>
-                                <?php endif; ?>
+                                <img id="renderPreviewLogo" <?= $previewLogoUrl ? 'src="' . e($previewLogoUrl) . '"' : 'hidden' ?> alt="Brand logo" class="co-preview-logo">
                             </span>
                             <span class="badge bg-dark bg-opacity-75 text-white" style="font-size: 0.65rem;" id="previewDurationBadge"><?= sprintf("%02d:%02d", intdiv($duration, 60), $duration % 60) ?></span>
                         </div>
@@ -1016,7 +1024,7 @@ include __DIR__ . '/../includes/header.php';
 
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="campaignCta">Call to Action (CTA)</label>
-                        <input type="text" class="form-control" id="campaignCta" maxlength="100" placeholder="e.g., Shop Now" value="<?= e($brand['cta']) ?>">
+                        <input type="text" class="form-control" id="campaignCta" maxlength="100" placeholder="e.g., Shop Now" value="<?= e($renderPrefs['cta']) ?>">
                     </div>
 
                     <!-- Optional Fields Collapsed by Default -->
@@ -1278,7 +1286,7 @@ include __DIR__ . '/../includes/header.php';
                         <label class="form-label small fw-semibold" for="subtitleStyle">Subtitle Style</label>
                         <div class="co-style-grid mb-1" id="subtitleStyleCards">
                             <?php foreach (subtitle_styles() + ['none' => 'Disabled'] as $key => $label): ?>
-                                <button type="button" class="co-choice-card <?= ($brand['subtitle_style'] ?: 'modern_bold') === $key ? 'is-selected' : '' ?>" data-subtitle-card="<?= e($key) ?>">
+                                <button type="button" class="co-choice-card <?= $renderPrefs['subtitle'] === $key ? 'is-selected' : '' ?>" data-subtitle-card="<?= e($key) ?>">
                                     <div class="co-subtitle-sample style-<?= e($key) ?>"><?= $key === 'none' ? 'Off' : 'Sample Text' ?></div>
                                     <span class="small fw-semibold"><?= e($label) ?></span>
                                 </button>
@@ -1286,7 +1294,7 @@ include __DIR__ . '/../includes/header.php';
                         </div>
                         <select class="form-select visually-hidden" id="subtitleStyle" data-select2="false" tabindex="-1" aria-hidden="true">
                             <?php foreach (subtitle_styles() + ['none' => 'Disabled'] as $key => $label): ?>
-                                <option value="<?= e($key) ?>"<?= selected_option($brand['subtitle_style'], $key) ?>><?= e($label) ?></option>
+                                <option value="<?= e($key) ?>"<?= selected_option($renderPrefs['subtitle'], $key) ?>><?= e($label) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -1296,7 +1304,7 @@ include __DIR__ . '/../includes/header.php';
                         <label class="form-label small fw-semibold" for="videoTransition">Scene Transition</label>
                         <div class="co-ratio-grid mb-1" id="transitionCards">
                             <?php foreach (['crossfade' => ['Smooth Crossfade', 'bi-intersect'], 'cut' => ['Hard Cut', 'bi-scissors'], 'slide' => ['Slide Up', 'bi-arrow-up-square']] as $tKey => [$tLabel, $tIcon]): ?>
-                                <button type="button" class="co-choice-card <?= $tKey === 'crossfade' ? 'is-selected' : '' ?>" data-transition-card="<?= e($tKey) ?>">
+                                <button type="button" class="co-choice-card <?= $tKey === $renderPrefs['transition'] ? 'is-selected' : '' ?>" data-transition-card="<?= e($tKey) ?>">
                                     <div class="d-flex align-items-center gap-2">
                                         <i class="bi <?= e($tIcon) ?> text-primary"></i>
                                         <span class="small fw-semibold"><?= e($tLabel) ?></span>
@@ -1305,19 +1313,19 @@ include __DIR__ . '/../includes/header.php';
                             <?php endforeach; ?>
                         </div>
                         <select class="form-select visually-hidden" id="videoTransition" data-select2="false" tabindex="-1" aria-hidden="true">
-                            <option value="crossfade" selected>Smooth Crossfade</option>
-                            <option value="cut">Hard Cut</option>
-                            <option value="slide">Slide Up</option>
+                            <option value="crossfade"<?= selected_option($renderPrefs['transition'], 'crossfade') ?>>Smooth Crossfade</option>
+                            <option value="cut"<?= selected_option($renderPrefs['transition'], 'cut') ?>>Hard Cut</option>
+                            <option value="slide"<?= selected_option($renderPrefs['transition'], 'slide') ?>>Slide Up</option>
                         </select>
                     </div>
 
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="ctaText">Call to Action (CTA)</label>
-                        <input type="text" class="form-control" id="ctaText" maxlength="100" placeholder="e.g., Shop Now" value="<?= e($brand['cta']) ?>">
+                        <input type="text" class="form-control" id="ctaText" maxlength="100" placeholder="e.g., Shop Now" value="<?= e($renderPrefs['cta']) ?>">
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="ctaWebsite">Website URL Overlay</label>
-                        <input type="url" class="form-control" id="ctaWebsite" value="<?= e($brand['website_url'] ?: ($source['website_url'] ?? '')) ?>" placeholder="https://example.com">
+                        <input type="url" class="form-control" id="ctaWebsite" maxlength="255" value="<?= e($renderPrefs['website']) ?>" placeholder="https://example.com">
                     </div>
 
                     <div class="col-12 col-md-6">
@@ -1329,27 +1337,47 @@ include __DIR__ . '/../includes/header.php';
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold" for="bgMusicSelect">Background Music</label>
                         <select class="form-select" id="bgMusicSelect" data-select2="false">
-                            <option value="">No background music selected</option>
+                            <option value="">No background music</option>
+                            <?php foreach ($musicTracks as $track): ?>
+                                <option value="<?= (int) $track['id'] ?>"<?= selected_option($renderPrefs['music_id'], $track['id']) ?>><?= e($track['title']) ?></option>
+                            <?php endforeach; ?>
                         </select>
+                        <a class="form-text" href="<?= e(app_url('libraries/music.php')) ?>" target="_blank" rel="noopener">Manage licensed music</a>
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold d-flex justify-content-between" for="voiceVol">
-                            <span>Voiceover Volume</span><span id="voiceVolVal">100%</span>
+                            <span>Voiceover Volume</span><span id="voiceVolVal"><?= (int) $renderPrefs['voice_volume'] ?>%</span>
                         </label>
-                        <input type="range" class="form-range" min="0" max="100" value="100" id="voiceVol">
+                        <input type="range" class="form-range" min="1" max="100" value="<?= (int) $renderPrefs['voice_volume'] ?>" id="voiceVol">
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold d-flex justify-content-between" for="musicVol">
-                            <span>Music Volume</span><span id="musicVolVal">20%</span>
+                            <span>Music Volume</span><span id="musicVolVal"><?= (int) $renderPrefs['music_volume'] ?>%</span>
                         </label>
-                        <input type="range" class="form-range" min="0" max="100" value="20" id="musicVol">
+                        <input type="range" class="form-range" min="0" max="100" value="<?= (int) $renderPrefs['music_volume'] ?>" id="musicVol">
                     </div>
                 </div>
 
-                <div class="alert alert-light border small mt-3 mb-0 d-flex align-items-start gap-2">
-                    <i class="bi bi-info-circle text-primary mt-1"></i>
-                    <span>The frame preview on the right is a browser preview. Audio mixing, transitions, and overlays will be rendered into the final MP4 once the rendering engine is installed.</span>
-                </div>
+                <details class="border rounded-3 p-3 mt-3">
+                    <summary class="fw-semibold">Overlay and Subtitle Settings</summary>
+                    <div class="row g-3 mt-1">
+                        <?php settings_input('renderBusiness', 'Business name (Optional)', $renderPrefs['business'], 'text', 'maxlength="120"');
+                        settings_select('renderLogo', 'Private logo image (Optional)', $renderPrefs['logo_id'], ['' => 'No logo'] + array_column($renderLogos, 'title', 'id'));
+                        settings_select('renderLogoPosition', 'Logo position', $renderPrefs['logo_position'], ['top_left' => 'Top left','top_right' => 'Top right']);
+                        settings_input('renderLogoSize', 'Logo size (% of shorter side)', $renderPrefs['logo_size'], 'number', 'min="8" max="25" required', 'Choose 8–25%.');
+                        settings_select('renderCtaPosition', 'CTA position', $renderPrefs['cta_position'], ['top' => 'Top','bottom' => 'Bottom']);
+                        settings_input('renderBrandSeconds', 'Opening overlay duration (seconds)', $renderPrefs['brand_seconds'], 'number', 'min="0" max="180" required', 'Use 0 to show overlays for the whole video.');
+                        settings_select('renderSubtitleSource', 'When scene subtitles are blank', $renderPrefs['sub_source'], ['subtitle' => 'Require saved subtitle text', 'narration' => 'Use scene narration']);
+                        settings_select('renderImageMotion', 'Image motion', $renderPrefs['motion'], ['still' => 'Still image', 'zoom' => 'Gentle zoom']); ?>
+                        <div class="col-12 form-text">Upload a JPEG, PNG or WebP logo in <a href="<?= e(app_url('libraries/media.php')) ?>" target="_blank" rel="noopener">My Media</a>, then reopen the campaign to select it. QR codes require a configured QR encoder.</div>
+                        <?php foreach (['BrandVisible' => ['branding','Show brand overlays'], 'WebsiteVisible' => ['website_visible','Show website text'], 'Qr' => ['qr','Show website QR code']] as $id => [$key, $label]): ?>
+                            <label class="col-12 col-sm-6 d-flex align-items-center gap-2 co-render-confirm"><input class="form-check-input" type="checkbox" id="render<?= e($id) ?>"<?= $renderPrefs[$key] ? ' checked' : '' ?>><?= e($label) ?></label>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+                <p class="form-text mt-3">The browser preview shows the chosen scene, subtitle style and basic branding. Review the exported MP4 for motion, audio and overlays.</p>
+                <div id="renderBrandNotice" hidden></div>
+                <button type="button" class="btn btn-primary co-btn-primary" id="saveRenderPreferences">Save Branding and Audio</button>
             </div>
         </section>
 
@@ -1406,37 +1434,7 @@ include __DIR__ . '/../includes/header.php';
                 <!-- Dynamic Readiness Checklist with Direct Step Links -->
                 <div id="reviewChecklist" class="alert alert-warning small mb-3" role="status"></div>
 
-                <div class="alert alert-info small d-flex align-items-start gap-2 mb-3" role="status">
-                    <i class="bi bi-info-circle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
-                    <div>
-                        <strong>Rendering Engine (Phase 4.1):</strong> FFmpeg rendering and scheduled queue processing are not yet installed.
-                        Configured schedule: <strong><?= e(render_schedules()[$defaults['render_schedule']]) ?></strong>
-                        <?php if ($defaults['render_schedule'] === 'nighttime'): ?>
-                            (<?= e($defaults['render_start'] . '–' . $defaults['render_end'] . ' ' . $defaults['timezone']) ?>)
-                        <?php endif; ?>
-                        &middot; Max <?= (int) $defaults['simultaneous_renders'] ?> simultaneous job(s).
-                    </div>
-                </div>
-
-                <div id="renderActionNotice" hidden></div>
-
-                <div class="d-flex flex-wrap gap-2 mb-3">
-                    <button type="button" class="btn btn-outline-secondary" id="renderNowBtn">
-                        <i class="bi bi-play-circle me-1"></i>Render Now (Phase 4.1)
-                    </button>
-                    <button type="button" class="btn btn-outline-secondary" id="scheduleRenderBtn">
-                        <i class="bi bi-calendar-event me-1"></i>Schedule Render (Phase 4.1)
-                    </button>
-                    <button type="button" class="btn btn-outline-secondary" disabled title="Available after FFmpeg rendering completes">
-                        <i class="bi bi-download me-1"></i>Download MP4
-                    </button>
-                </div>
-
-                <!-- Future Render Output Container (Prepared for Phase 4.1) -->
-                <div class="p-3 rounded-3 border bg-light small text-muted">
-                    <div class="fw-semibold text-dark mb-1"><i class="bi bi-film me-1"></i>Final Video Output</div>
-                    <div>Once FFmpeg rendering is connected in Phase 4.1, live render progress, retry controls, completed MP4 playback, and download will appear here.</div>
-                </div>
+                <?php include __DIR__ . '/../includes/render_panel.php'; ?>
             </div>
         </section>
 
@@ -1456,7 +1454,9 @@ include __DIR__ . '/../includes/header.php';
 
 <script defer src="<?= e(asset_url('js/voiceover.js')) ?>"></script>
 <script defer src="<?= e(asset_url('js/scene-media.js')) ?>"></script>
+<?php include __DIR__ . '/../includes/render_review_modal.php'; ?>
 <script defer src="<?= e(asset_url('js/auto-create.js')) ?>"></script>
+<script defer src="<?= e(asset_url('js/render.js')) ?>"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     var currentStep = 1;
@@ -1549,7 +1549,18 @@ document.addEventListener('DOMContentLoaded', function () {
     var previewNextScene = document.getElementById('previewNextScene');
     var previewSceneCaption = document.getElementById('previewSceneCaption');
     var mediaFileEndpoint = <?= json_encode(app_url('libraries/media_file.php'), JSON_HEX_TAG) ?>;
-    var brandNameSaved = <?= json_encode($brand['business_name'] ?: '', JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+    var logoSelect = document.getElementById('renderLogo');
+    var brandVisible = document.getElementById('renderBrandVisible');
+    var previewLogo = document.getElementById('renderPreviewLogo');
+    function updatePreviewLogo() {
+        previewLogo.hidden = !logoSelect.value || !brandVisible.checked;
+        if (logoSelect.value) previewLogo.src = mediaFileEndpoint + '?id=' + encodeURIComponent(logoSelect.value);
+        else previewLogo.removeAttribute('src');
+    }
+    logoSelect.addEventListener('change', updatePreviewLogo);
+    brandVisible.addEventListener('change', updatePreviewLogo);
+    updatePreviewLogo();
+    var brandNameSaved = <?= json_encode($renderPrefs['business'] ?: '', JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
 
     var wizardState = {
         scenes: [],
@@ -1659,6 +1670,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    var renderBrandSaved = <?= json_encode($draftId !== null && $draftId !== false && $draftId > 0) ?>;
     function syncFinalReview() {
         var name = campaignName.value.trim() || 'Untitled Campaign';
         var goalVal = document.getElementById('campaignGoal').value.trim();
@@ -1672,14 +1684,16 @@ document.addEventListener('DOMContentLoaded', function () {
         var unapprovedCount = scenes.filter(function (s) { return s.media_id && !Number(s.approved); }).length;
 
         var stepDoneMap = {
-            1: Boolean(campaignName.value.trim() && goalVal),
-            2: Boolean(scriptVal),
+            1: Boolean(savedDraft && campaignName.value.trim() === (savedDraft.fields.campaign_name || '').trim()
+                && goalVal === (savedDraft.fields.campaign_objective || '').trim() && goalVal),
+            2: Boolean(scriptVal && document.getElementById('approveScriptBtn').getAttribute('aria-pressed') === 'true'),
             3: Boolean(wizardState.selectedVoice),
             4: Boolean(scenes.length && missingMedia === 0 && unapprovedCount === 0),
-            5: Boolean(brandNameSaved || (ctaText && ctaText.value.trim())),
+            5: Boolean(renderBrandSaved),
             6: false
         };
-        stepDoneMap[6] = stepDoneMap[1] && stepDoneMap[2] && stepDoneMap[3] && stepDoneMap[4];
+        stepDoneMap[4] = stepDoneMap[4] && Boolean(wizardState.planSaved);
+        stepDoneMap[6] = Boolean(wizardState.renderSubmitted);
         syncStepCompletionIndicators(stepDoneMap);
 
         var elName = document.getElementById('summaryCampaignName');
@@ -1715,6 +1729,7 @@ document.addEventListener('DOMContentLoaded', function () {
         var issues = [];
         if (!campaignName.value.trim()) issues.push({ step: 1, msg: 'Enter a Campaign Name in Step 1.' });
         if (!goalVal) issues.push({ step: 1, msg: 'Enter a Campaign Objective in Step 1.' });
+        if (!stepDoneMap[2]) issues.push({ step: 2, msg: 'Review and approve the saved script in Step 2.' });
         if (!wizardState.selectedVoice) issues.push({ step: 3, msg: 'Generate or select a voiceover in Step 3.' });
         if (!scenes.length) issues.push({ step: 4, msg: 'Add at least one scene in Step 4.' });
         if (missingMedia > 0) issues.push({ step: 4, msg: missingMedia + ' scene(s) in Step 4 still have missing media.' });
@@ -1745,9 +1760,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 });
             } else {
                 elBadge.className = 'co-badge co-badge-indigo';
-                elBadge.textContent = 'Specs Ready · Renderer Pending (Phase 4.1)';
+                elBadge.textContent = 'Review saved campaign';
                 elChecklist.className = 'alert alert-success small d-flex align-items-start gap-2 mb-3';
-                elChecklist.innerHTML = '<i class="bi bi-check-circle-fill flex-shrink-0 mt-1" aria-hidden="true"></i><div><strong>All campaign specifications are complete.</strong> Ready for FFmpeg rendering once Phase 4.1 is installed.</div>';
+                elChecklist.innerHTML = '<i class="bi bi-check-circle-fill flex-shrink-0 mt-1" aria-hidden="true"></i><div><strong>Campaign specifications entered.</strong> Check the saved campaign before approving a render.</div>';
             }
         }
     }
@@ -1782,13 +1797,11 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     ctaText.addEventListener('input', function () {
-        campaignCta.value = ctaText.value;
         previewCtaBtn.textContent = ctaText.value.trim() || 'Call to Action';
         syncFinalReview();
     });
     campaignCta.addEventListener('input', function () {
-        ctaText.value = campaignCta.value;
-        previewCtaBtn.textContent = campaignCta.value.trim() || 'Call to Action';
+        previewCtaBtn.textContent = ctaText.value.trim() || 'Call to Action';
         syncFinalReview();
     });
     if (subtitleStyleSelect) {
@@ -1820,6 +1833,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     document.addEventListener('studio:media-updated', function (event) {
         wizardState.scenes = event.detail?.scenes || [];
+        wizardState.planSaved = Boolean(event.detail?.saved);
         renderFramePreview();
         syncFinalReview();
     });
@@ -1832,19 +1846,6 @@ document.addEventListener('DOMContentLoaded', function () {
         wizardState.selectedVoice = event.detail || null;
         syncFinalReview();
     });
-    ['renderNowBtn', 'scheduleRenderBtn'].forEach(function (btnId) {
-        var btn = document.getElementById(btnId);
-        if (btn) {
-            btn.addEventListener('click', function () {
-                var box = document.getElementById('renderActionNotice');
-                var msg = 'FFmpeg video rendering and scheduled queue processing will be implemented in Phase 4.1. Your campaign draft, selected voiceover, and approved scene media are saved.';
-                if (window.CreativeOps && window.CreativeOps.renderAlert) {
-                    window.CreativeOps.renderAlert(box, 'info', msg, 'Phase 4.1 Feature');
-                }
-            });
-        }
-    });
-
     /* Visual Step 1 & Step 5 Card Bindings */
     var scriptProvider = document.getElementById('scriptProvider');
     var scriptModel = document.getElementById('scriptModel');
@@ -2007,19 +2008,22 @@ document.addEventListener('DOMContentLoaded', function () {
             onLoadSavedCopy: function (item) {
                 draftId = 0;
                 scriptVersion = 0;
+                savedDraft = null;
+                document.dispatchEvent(new CustomEvent('studio:new-copy'));
                 if (item.language) document.getElementById('campaignLanguage').value = item.language;
                 if (item.duration) {
                     videoDuration.value = String(item.duration);
                     videoDuration.dispatchEvent(new Event('input'));
                 }
-                if (Array.isArray(item.scenes) && item.scenes.length) {
-                    storyboardList.textContent = '';
-                    item.scenes.forEach(addStoryboardScene);
-                }
+                storyboardList.textContent = '';
+                if (Array.isArray(item.scenes)) item.scenes.forEach(addStoryboardScene);
             },
             onScriptSyncedToManual: function (approvedFlag) {
                 updateScriptEstimate();
-                setApproved(Boolean(approvedFlag));
+                var current = draftContent();
+                var saved = savedDraft && {fields: savedDraft.fields, script: savedDraft.script, scenes: savedDraft.scenes, products: savedDraft.products};
+                setApproved(Boolean(approvedFlag && savedDraft?.approved && JSON.stringify(current) === JSON.stringify(saved)));
+                syncFinalReview();
             }
         });
     }
@@ -2102,7 +2106,7 @@ document.addEventListener('DOMContentLoaded', function () {
         saveDraft(approveBtn.getAttribute('aria-pressed') !== 'true');
     });
     scriptEditor.addEventListener('input', updateScriptEstimate);
-    storyboardList.addEventListener('input', function () { setApproved(false); });
+    storyboardList.addEventListener('input', function () { setApproved(false); syncFinalReview(); });
 
     function addStoryboardScene(scene) {
         var card = sceneTemplate.content.cloneNode(true);
@@ -2132,7 +2136,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var fields = {
         campaign_name: 'campaignName', campaign_type: 'campaignObjective', campaign_objective: 'campaignGoal',
         target_audience: 'targetAudience', language: 'campaignLanguage', tone: 'campaignTone',
-        duration: 'videoDuration', key_message: 'keyMessage', benefits: 'campaignBenefits',
+        duration: 'videoDuration', aspect_ratio: 'aspectRatio', key_message: 'keyMessage', benefits: 'campaignBenefits',
         call_to_action: 'campaignCta', additional_instructions: 'campaignNotes',
         provider_id: 'scriptProvider', model_id: 'scriptModel', template_id: 'promptTemplate'
     };
@@ -2186,17 +2190,19 @@ document.addEventListener('DOMContentLoaded', function () {
             var result = await response.json();
             if (!response.ok || !result.id) throw new Error(result.error || 'Could not save the draft.');
             rememberDraft(result.id, result.version_id);
+            content.approved = approved;
             savedDraft = content;
             if (manualText !== undefined) {
                 scriptEditor.value = manualText;
                 updateScriptEstimate();
             }
             setApproved(approved);
+            syncFinalReview();
             showGenerationStatus(approved ? 'Approved version saved.' : 'Draft saved to Script History.', 'success');
             document.dispatchEvent(new CustomEvent('studio:script-saved', {detail: result}));
             return result;
         } catch (error) {
-            showGenerationStatus('Could not save this draft. Check your session and script.', 'danger');
+            showGenerationStatus(error.message || 'Could not save this draft. Check your session and script.', 'danger');
             return null;
         } finally {
             saveDraftButton.disabled = false;
@@ -2205,6 +2211,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     if (savedDraft) {
+        if (!savedDraft.fields.aspect_ratio) savedDraft.fields.aspect_ratio = <?= json_encode($savedMediaPlan['aspect_ratio'] ?? $ratio) ?>;
         Object.keys(fields).forEach(function (key) {
             if (typeof savedDraft.fields[key] === 'string') document.getElementById(fields[key]).value = savedDraft.fields[key];
         });
@@ -2223,8 +2230,13 @@ document.addEventListener('DOMContentLoaded', function () {
         aspectRatio.dispatchEvent(new Event('change'));
         updateScriptEstimate();
         setApproved(Boolean(savedDraft.approved));
+        syncFinalReview();
         goToStep(2);
     }
+    [campaignName, objective, videoDuration, aspectRatio].forEach(function (field) {
+        field.addEventListener('input', function () { setApproved(false); syncFinalReview(); });
+        field.addEventListener('change', function () { setApproved(false); syncFinalReview(); });
+    });
     var requestedStep = Number(new URLSearchParams(window.location.search).get('step'));
     if (requestedStep >= 1 && requestedStep <= 6) goToStep(requestedStep);
 
@@ -2234,6 +2246,7 @@ document.addEventListener('DOMContentLoaded', function () {
         languages: <?= json_encode(sarvam_languages(), JSON_HEX_TAG) ?>,
         defaultVoice: <?= (int) ($defaults['default_tts_voice'] ?? 0) ?>,
         version: <?= (int) $versionId ?>,
+        getVersion: function () { return scriptVersion; },
         getDraftId: function () { return draftId; },
         rememberDraft: rememberDraft,
         saveDraft: saveDraft,
@@ -2244,10 +2257,27 @@ document.addEventListener('DOMContentLoaded', function () {
         csrf: new FormData(generationForm).get('csrf_token')
     });
 
+    initCampaignRender({
+        endpoint: <?= json_encode(app_url('videos/render.php')) ?>,
+        settings: <?= json_encode(app_url('settings/render.php')) ?>,
+        csrf: new FormData(generationForm).get('csrf_token'),
+        getDraft: () => draftId,
+        hasPreferences: <?= json_encode($hasRenderPreferences) ?>,
+        getCampaignCTA: () => campaignCta.value,
+        getVersion: () => scriptVersion,
+        approved: () => approveBtn.getAttribute('aria-pressed') === 'true',
+        go: goToStep,
+        updated: (job, brandSaved) => {
+            wizardState.renderSubmitted = Boolean(job);
+            renderBrandSaved = brandSaved;
+            syncFinalReview();
+        }
+    });
     initSceneMedia({
         plan: <?= json_encode($savedMediaPlan, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
         providers: <?= json_encode($stockChoices, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
         voice: <?= json_encode(array_values(array_filter($voiceHistory, static fn ($clip) => (bool) $clip['selected']))[0] ?? null, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+        peaksUrl: <?= json_encode(app_url('videos/voiceover_peaks.php')) ?>,
         preference: <?= json_encode($defaults['media_source'], JSON_HEX_TAG) ?>,
         repeat: <?= json_encode($defaults['media_repeat'], JSON_HEX_TAG) ?>,
         getDraftId: function () { return draftId; },

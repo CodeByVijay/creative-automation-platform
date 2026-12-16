@@ -1,12 +1,64 @@
 # CreativeOps Studio
 
-CreativeOps Studio is a private, mobile-first Core PHP workspace for marketing videos. The campaign wizard supports AI scripts, editable storyboards, independent voiceover generation, and Phase 3.3 scene media planning. The workspace also includes administrator authentication, a read-only catalog, and saved provider, model and prompt configuration.
+CreativeOps Studio is a private, mobile-first Core PHP workspace for marketing videos. The campaign wizard supports AI scripts, editable storyboards, independent voiceover generation, scene media planning, and scheduled MP4 rendering. The workspace also includes administrator authentication, a read-only catalog, and saved provider, model and prompt configuration.
 
 ## Requirements
 
-- Apache over HTTPS (with `AllowOverride All` / `.htaccess` enabled) and an actively supported PHP 8.x (8.3+) hosting runtime with PDO MySQL, cURL, Sodium, mbstring, sessions and OpenSSL/DNS functions. The application also retains PHP 7.3 syntax compatibility.
+- Apache over HTTPS (with `AllowOverride All` / `.htaccess` enabled) and an actively supported PHP 8.x (8.3+) hosting runtime with PDO MySQL, cURL, Sodium, mbstring, sessions and OpenSSL/DNS functions. Rendering also needs Fileinfo and permission to start local processes from web PHP and PHP CLI.
 - MySQL 8.x or MariaDB 10.11. Use a dedicated Studio database and a separate read-only product account.
 - Bootstrap 5.3.3, Bootstrap Icons 1.11.3 and jQuery 3.7.1 are bundled locally.
+
+## Phase 4.1.1 on HostITBro cPanel
+
+1. Publish the v0.4.1 files, including the complete `assets/fonts/render/` directory and its `LICENSE`. Upgrading from v0.4.0 requires no new database migration. Keep the existing private configuration, asset directory and render tables. Installations older than v0.4.0 still need the Phase 4.1 upgrade below.
+2. In the existing `config/private.php` array, register the folder of the account-installed QRencode alongside any trusted locations already listed:
+
+   ```php
+   'render_binary_dirs' => ['/home2/manconne/.local/bin'],
+   ```
+
+   The web application and CLI worker both resolve executables through this setting. Register directories you control and keep uploads in separate private asset folders.
+3. In **Settings → General Settings → Rendering Environment and Encoding**, set **FFmpeg path** to `/bin/ffmpeg`, **FFprobe path** to `/bin/ffprobe`, and **QR encoder path** to `/home2/manconne/.local/bin/qrencode`. Leave the QR path empty if you only render videos without QR overlays. Save, then run **Test Rendering Environment**. Confirm PHP execution, both executable versions, both folder write checks, free disk space, the fonts, the H.264/AAC MP4 test and QR PNG generation. Keep **one concurrent job** in General Settings and start with the **Shared Hosting — Recommended** preset.
+4. In cPanel File Manager, confirm the actual directory containing `rendering/worker.php` and create its protected `storage/logs/` directory if needed. The verified HostITBro CLI is `/usr/local/bin/php`. Replace `/ABSOLUTE/STUDIO_DIR` twice in this cPanel Cron Jobs command with the confirmed application directory:
+
+   ```sh
+   /usr/local/bin/php "/ABSOLUTE/STUDIO_DIR/rendering/worker.php" >> "/ABSOLUTE/STUDIO_DIR/storage/logs/render-worker.log" 2>&1
+   ```
+
+   Set **Minute** to `*/5` and the four remaining fields to `*`, subject to the account’s allowed interval. To verify CLI access first, queue a short mixed-language campaign with a website QR overlay and run `/usr/local/bin/php "/ABSOLUTE/STUDIO_DIR/rendering/worker.php" --manual` in cPanel Terminal. Confirm Hindi text, branding, QR scanning and authenticated MP4 playback. [cPanel Cron Jobs](https://docs.cpanel.net/cpanel/advanced/cron-jobs/)
+
+The application bundles Noto Sans Devanagari, Noto Serif Devanagari and Noto Sans in static regular and bold TTF files under [assets/fonts/render](assets/fonts/render/). The files are redistributed under the SIL Open Font License 1.1 and the directory includes the copyright and license notice. The worker copies the fonts into a private per-render directory and gives that directory to libass with complex shaping enabled. The same fonts are used for subtitles and brand text. The host’s system font collection can be empty. [SIL Open Font License](https://openfontlicense.org/) · [FFmpeg filter documentation](https://ffmpeg.org/ffmpeg-filters.html) · [QRencode upstream](https://github.com/fukuchi/libqrencode)
+
+## Phase 4.1 rendering and scheduling
+
+### Install or upgrade on cPanel
+
+1. Back up the **Studio** database, private configuration and assets. Keep the encryption key and existing private asset directory. On a fresh install, import [schema.sql](database/schema.sql) and complete the one-time web setup. To upgrade v0.3.1, stage the updated release, then import [upgrade_4_1.sql](database/upgrade_4_1.sql) in phpMyAdmin before serving the updated pages. The upgrade can run again with existing jobs and settings. Follow the Phase 3.3 instructions below if your installation still stores voiceovers in project-local storage.
+2. Publish the PHP, JS, CSS, bundled fonts and protection files together. In cPanel, confirm that the Studio domain serves PHP 8.3 or later and that the Studio account uses a compatible MySQL authentication plugin. Keep `config/private.php` and `storage/` behind the existing HTTP protection. Confirm the asset folder is outside all domain document roots and Apache aliases. If needed, list additional document roots in the private configuration so the CLI checks them too.
+3. Open **Settings → General Settings**. Keep concurrency at **1** on shared hosting. Confirm the workspace timezone, overnight start and end, default aspect ratio, and resolution. Use **1080×1920**, **1080×1080** or **1920×1080** for the corresponding formats. A custom default uses matching even dimensions from 144 to 1920 pixels. The **Nighttime** preference exposes the overnight fields. **Render Now** is eligible immediately, **Render Overnight** uses the saved window, and **Manual only** pauses cron processing until an operator runs the worker with `--manual`.
+4. Open **General Settings → Rendering Environment and Encoding**. Apply **Shared Hosting — Recommended**. Start with **H.264/AAC, 25 FPS, veryfast, CRF 22, 128 kbps audio and one thread**. The starter limits are **90 seconds** of video, **900 seconds** per attempt, **3 attempts**, **5 minutes** before an interrupted job retries, **4,096 MiB** render capacity and **256 MiB** free-space reserve. Adjust these values for the account quota. The default folders are `renders` and `render-work` inside private asset storage. Keep earlier output folders available so older videos can play. Standard binary paths can be detected automatically. Set the verified FFmpeg and FFprobe paths when needed. FFmpeg must provide libx264, AAC and libass. An optional trusted `qrencode` executable enables QR overlays. The host can register additional trusted binary directories in `config/private.php`. Run **Test Rendering Environment** after saving. [FFmpeg documentation](https://ffmpeg.org/ffmpeg.html)
+5. Upload any reusable logo to **My Media** and select it in **Brand Settings** or Step 5. The default private logo follows the asset owner's permissions. Upload authorized tracks in **Music Library**. A campaign's chosen logo and music are retained with its render. A remote brand logo URL remains available for browser display. To include the logo in an MP4, select its local copy.
+6. In **Manual Studio**, save an approved script, select matching narration, save the approved media plan and review branding. Step 6 validates the saved files and presents the resolution, video length, measured narration and eligible time before the final approval. Choose **Match the timeline to measured narration** to scale scene durations proportionally without changing the voice. To keep the target duration, first make the saved timeline match it and explicitly approve padding. Follow the job in **Render Queue** and check playback and download under **Video Projects**.
+
+### Configure the PHP CLI worker
+
+Find the Studio installation's absolute directory in **cPanel → File Manager**. Confirm the PHP CLI binary using cPanel Terminal or ask the hosting provider for its path. Run the candidate with `-v` and `-r 'echo PHP_SAPI, " ", PHP_BINARY, PHP_EOL;'` and check that it reports `cli` and PHP 8.3 or newer. The web PHP binary may differ. Create the protected `storage/logs/` directory in File Manager if it is missing.
+
+For example, with EasyApache PHP 8.3 and an app installed in a subdirectory, test a single eligible job from cPanel Terminal. Substitute the two paths verified on your account:
+
+```sh
+"/opt/cpanel/ea-php83/root/usr/bin/php" "/home/CPANEL_USER/public_html/creativeops-studio/rendering/worker.php" --manual
+```
+
+In **cPanel → Cron Jobs**, set **Minute** to `*/5` and **Hour**, **Day**, **Month** and **Weekday** to `*`. Paste the command using the same verified PHP and Studio paths:
+
+```sh
+"/opt/cpanel/ea-php83/root/usr/bin/php" "/home/CPANEL_USER/public_html/creativeops-studio/rendering/worker.php" >> "/home/CPANEL_USER/public_html/creativeops-studio/storage/logs/render-worker.log" 2>&1
+```
+
+Each invocation claims at most one eligible job. The worker uses filesystem locks shared by cron invocations on the same server. The next invocation recovers an interrupted job once the worker slot is free. Recovery uses the saved delay and attempt limit. A processing failure can be retried from Render Queue after its cause is resolved. Retrying uses the same approved configuration and existing files. A missed overnight window moves to the next eligible window. If the host sets a minimum cron interval longer than five minutes, use the permitted interval. [cPanel Cron Jobs](https://docs.cpanel.net/cpanel/advanced/cron-jobs/)
+
+Check `storage/logs/render-worker.log` and the job's status and error message in **Render Queue**. To pause new jobs, choose **Manual only** or disable the cPanel cron entry. Any job already processing can finish, or you can cancel it from the queue. Leave the private source files and the worker lock files in place during recovery. Test a realistic campaign on the hosting account and observe elapsed time, disk use, output quality and host limits before using production workloads. Verify server protection over HTTPS by checking that direct requests to `config/private.php`, `storage/`, `database/upgrade_4_1.sql` and `rendering/worker.php` are denied. Verify that completed MP4s require the owning administrator session.
 
 ## Phase 3.3 scene media
 

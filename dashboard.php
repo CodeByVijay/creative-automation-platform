@@ -36,6 +36,12 @@ $draftProjects = max(0, $totalProjects - $approvedProjects);
 $failedVoiceQuery = $db->prepare("SELECT COUNT(*) FROM voiceover_generations WHERE admin_id = ? AND status = 'failed'");
 $failedVoiceQuery->execute([$admin['id']]);
 $failedGenerations = (int) $failedVoiceQuery->fetchColumn();
+$renderCounts = $db->prepare("SELECT status,COUNT(*) AS total FROM render_jobs WHERE admin_id=? GROUP BY status");
+$renderCounts->execute([$admin['id']]);
+$renderTotals = $renderCounts->fetchAll(PDO::FETCH_KEY_PAIR);
+$activeRenders = (int) ($renderTotals['preparing'] ?? 0) + (int) ($renderTotals['rendering'] ?? 0) + (int) ($renderTotals['finalizing'] ?? 0);
+$waitingRenders = (int) ($renderTotals['queued'] ?? 0) + (int) ($renderTotals['scheduled'] ?? 0);
+
 
 $projectsQuery = $db->prepare(
     'SELECT d.id, d.title, d.approved, d.updated_at,
@@ -108,8 +114,8 @@ include __DIR__ . '/includes/header.php';
         <div class="co-card co-kpi-card h-100">
             <div>
                 <div class="co-kpi-label">Ready Videos</div>
-                <div class="co-kpi-value">0</div>
-                <div class="co-kpi-meta">Renderer pending (Phase 4.1)</div>
+                <div class="co-kpi-value"><?= (int) ($renderTotals['completed'] ?? 0) ?></div>
+                <div class="co-kpi-meta">Completed MP4 exports</div>
             </div>
             <div class="co-kpi-icon co-icon-success"><i class="bi bi-check-circle"></i></div>
         </div>
@@ -118,8 +124,8 @@ include __DIR__ . '/includes/header.php';
         <div class="co-card co-kpi-card h-100">
             <div>
                 <div class="co-kpi-label">Failed Jobs</div>
-                <div class="co-kpi-value"><?= $failedGenerations ?></div>
-                <div class="co-kpi-meta"><?= $failedGenerations ? 'Failed voiceover attempts' : 'No render failures' ?></div>
+                <div class="co-kpi-value"><?= (int) ($renderTotals['failed'] ?? 0) ?></div>
+                <div class="co-kpi-meta"><?= $failedGenerations ?> failed voiceover attempt(s)</div>
             </div>
             <div class="co-kpi-icon co-icon-danger"><i class="bi bi-exclamation-octagon"></i></div>
         </div>
@@ -232,17 +238,17 @@ include __DIR__ . '/includes/header.php';
         <div class="co-card">
             <div class="co-card-header">
                 <div>
-                    <h3 class="h6 fw-bold mb-0">Ready Videos &amp; Render Queue</h3>
-                    <small class="text-muted">Final MP4 export engine will connect in Phase 4.1</small>
+                    <h3 class="h6 fw-bold mb-0">Render Queue</h3>
+                    <small class="text-muted"><?= $activeRenders ?> processing · <?= $waitingRenders ?> queued or scheduled</small>
                 </div>
                 <a href="<?= e(app_url('rendering/queue.php')) ?>" class="btn btn-outline-secondary btn-sm">Open Queue</a>
             </div>
             <div class="co-card-body">
-                <?php render_empty_state(
-                    'bi-cpu',
-                    'Render queue is idle',
-                    'Completed campaign specs wait here once FFmpeg rendering is enabled in Phase 4.1.'
-                ); ?>
+                <?php if ($activeRenders || $waitingRenders): ?>
+                    <p class="small mb-0">Check progress, reschedule pending videos or cancel a job from the queue.</p>
+                <?php else:
+                    render_empty_state('bi-cpu', 'Render queue is idle', 'Review a campaign in Step 6 to render or schedule it.');
+                endif; ?>
             </div>
         </div>
     </div>

@@ -12,6 +12,12 @@ function private_asset_directory(string $subdirectory = '', bool $create = false
         || preg_match('~/(?:public_html|public_ftp|htdocs|wwwroot)(?:/|$)~i', $root)) {
         throw new InvalidArgumentException('Configure a private asset directory outside the website document root.');
     }
+    foreach ((array) (private_config()['public_document_roots'] ?? []) as $publicDirectory) {
+        $public = is_string($publicDirectory) ? realpath($publicDirectory) : false;
+        if ($public && ($root === $public || str_starts_with($root, $public . '/'))) {
+            throw new InvalidArgumentException('Configure a private asset directory outside every website document root.');
+        }
+    }
     $directory = $root;
     if ($subdirectory !== '') {
         $directory .= '/' . $subdirectory;

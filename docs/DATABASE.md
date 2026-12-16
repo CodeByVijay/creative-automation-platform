@@ -111,3 +111,20 @@ Apache must deny serving `database/`, `config/`, `includes/`, documentation and 
 ## Future tables
 
 Future tables can cover scene timelines, private media and music assets, and render queue jobs. Campaign drafts, scripts, voiceover versions and API usage already have persisted records.
+
+## Phase 4.1 render schema
+
+Apply [upgrade_4_1.sql](../database/upgrade_4_1.sql) after the Phase 3.3 upgrades on the **Studio** database. A fresh schema already includes the render tables. The migration adds four InnoDB tables and seeds missing `app_settings` keys. It preserves saved scripts, media, encrypted provider settings and existing render data on repeat import.
+
+| Table | Data and lifecycle |
+| --- | --- |
+| `campaign_render_preferences` | Campaign branding, subtitle, transition and music choices saved in Step 5 |
+| `render_music` | Owner, license note, private file reference, duration and byte count for uploaded WAV/MP3 tracks |
+| `render_jobs` | Approved immutable snapshot, administrator, campaign, script, narration, scheduling state, worker state, output metadata, and available recorded voiceover costs |
+| `render_job_media` | References that keep scene media and logos available while render jobs are retained |
+
+Give the Studio account `SELECT`, `INSERT` and `UPDATE` on the new configuration and queue tables, and `SELECT` and `INSERT` on the media reference table. Migration privileges are only needed by the installer. No product database schema change is required. Its product connection continues to use scoped `SELECT` grants.
+
+The snapshot stores asset basenames and private subfolder names. The worker resolves them under `asset_storage_path`. Each attempt has distinct private working and output directories. Completed jobs retain their original MP4 and thumbnail. The application cleans temporary files and incomplete output and retains completed videos. The Studio connection uses UTC. The original schedule is included in the snapshot, and rescheduling updates the job's current eligible time and window separately.
+
+Voiceover API cost records already link to a campaign. Historical AI script generation logs lack a campaign link, so video cards show the recorded voiceover amount where available. Rendering and retries reuse existing assets without calling a provider.

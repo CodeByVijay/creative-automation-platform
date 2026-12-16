@@ -20,7 +20,9 @@ function initSceneMedia(studio) {
     const stopWords = new Set('a an the of and at with to in for from on is by this that our your their it or be as video scene'.split(' '));
     let plan = studio.plan;
     let voice = studio.voice;
-    let scenes = [];
+    let scenes = plan ? plan.scenes.map(row => makeScene(row)) : [];
+    let savedScenes = plan ? JSON.stringify(scenes) : null;
+    let waveformId = 0;
     let ready = false;
     let saving = false;
     let searchRequest = 0;
@@ -243,6 +245,28 @@ function initSceneMedia(studio) {
                 ? voice.voice_name + ' · ' + Number(voice.duration_seconds || 0).toFixed(2) + ' s'
                 : 'Select a voiceover in Step 3';
         }
+        const canvas = field('timelineVoiceWaveform');
+        const voiceId = Number(voice?.id || 0);
+        if (!panel.classList.contains('d-none') && voiceId !== waveformId) {
+            waveformId = voiceId;
+            canvas.hidden = true;
+            if (voiceId) {
+                const url = new URL(studio.peaksUrl, window.location.href);
+                url.searchParams.set('id', voiceId);
+                fetch(url).then(response => response.ok ? response.json() : {}).then(result => {
+                    if (waveformId !== voiceId || !result.peaks?.length) return;
+                    const context = canvas.getContext('2d');
+                    const width = canvas.width / result.peaks.length;
+                    context.clearRect(0, 0, canvas.width, canvas.height);
+                    context.fillStyle = '#4f46e5';
+                    result.peaks.forEach((peak, index) => {
+                        const height = Math.max(1, peak * canvas.height);
+                        context.fillRect(index * width, (canvas.height - height) / 2, width * .65, height);
+                    });
+                    canvas.hidden = false;
+                }).catch(() => {});
+            }
+        }
         const timelineTrack = field('visualTimelineTrack');
         if (timelineTrack) {
             timelineTrack.replaceChildren();
@@ -318,7 +342,8 @@ function initSceneMedia(studio) {
         saveButton.disabled = saving || copying;
         batchButton.disabled = batch || copying || saving || !scenes.length;
         document.dispatchEvent(new CustomEvent('studio:media-updated', {
-            detail: { scenes: scenes.map(s => ({...s})), totalDuration: start }
+            detail: { scenes: scenes.map(s => ({...s})), totalDuration: start, revision: Number(plan?.revision || 0),
+                saved: Boolean(plan && !contextChanged() && !saving && !copying && savedScenes === JSON.stringify(scenes)) }
         }));
     }
 
@@ -419,6 +444,7 @@ function initSceneMedia(studio) {
                 draft_content: studio.getDraftId() ? '' : JSON.stringify(studio.getContent()), scenes: JSON.stringify(scenes)
             });
             plan = result.plan;
+            savedScenes = JSON.stringify(scenes);
             if (!studio.getDraftId()) studio.rememberDraft(plan.draft_id, plan.script_version_id);
             const url = new URL(window.location.href);
             url.searchParams.set('step', '4');
@@ -846,6 +872,15 @@ function initSceneMedia(studio) {
     studio.duration.addEventListener('input', syncTimeline);
     studio.aspect.addEventListener('change', syncTimeline);
     document.addEventListener('studio:script-saved', syncTimeline);
+    document.addEventListener('studio:new-copy', () => {
+        plan = null;
+        voice = null;
+        scenes = [];
+        savedScenes = null;
+        ready = false;
+        list.replaceChildren();
+        syncTimeline();
+    });
     document.addEventListener('studio:voiceover-selected', event => {
         voice = event.detail;
         syncTimeline();
@@ -860,5 +895,6 @@ function initSceneMedia(studio) {
     }
     resetProviderFilters();
     new MutationObserver(openStep).observe(panel, {attributes: true, attributeFilter: ['class']});
-    openStep();
+    if (panel.classList.contains('d-none')) syncTimeline();
+    else openStep();
 }

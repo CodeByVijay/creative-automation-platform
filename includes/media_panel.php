@@ -27,7 +27,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
             <div id="visualTimelineTrack" class="co-timeline-track" role="list" aria-label="Horizontal scene timeline"></div>
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2 pt-2 border-top small text-muted">
                 <span><i class="bi bi-soundwave me-1"></i>Audio track: <span id="timelineVoiceTrackLabel">Select a voiceover in Step 3</span></span>
-                <span style="font-size: 0.72rem;">Waveform preview requires server-side audio peak data</span>
+                <canvas id="timelineVoiceWaveform" class="co-voice-waveform" width="320" height="36" role="img" aria-label="Measured voiceover waveform" hidden></canvas>
             </div>
         </div>
 

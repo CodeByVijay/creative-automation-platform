@@ -33,7 +33,7 @@ try {
     }
     $versionId = insert_script_version($db, $id, $content);
     $db->commit();
-    echo json_encode(['id' => $id, 'version_id' => $versionId]);
+    echo json_encode(['id' => $id, 'version_id' => $versionId, 'approved' => (bool) $approved]);
 } catch (Throwable $error) {
     if ($db->inTransaction()) $db->rollBack();
     http_response_code($error instanceof InvalidArgumentException ? 422 : 503);
