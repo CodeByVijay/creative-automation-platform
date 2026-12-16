@@ -110,9 +110,28 @@ try {
 } catch (Throwable $error) {
     if ($db->inTransaction()) $db->rollBack();
     $expected = $error instanceof InvalidArgumentException || $error instanceof StockRequestError;
-    $rateLimited = $error instanceof StockRequestError && ($error->retryAfter || $error->diagnostic === 'local_rate_limit');
-    if ($rateLimited && $error->retryAfter) header('Retry-After: ' . $error->retryAfter);
-    http_response_code($rateLimited ? 429 : ($expected ? 422 : 503));
+    $rateLimit = $error instanceof StockRequestError ? match ($error->diagnostic) {
+        'local_rate_limit' => 'application_search_limit',
+        'provider_rate_limit' => 'provider_search_limit',
+        'http_429' => $action === 'stock' ? 'provider_search_limit' : 'provider_download_limit',
+        default => null,
+    } : null;
+    $message = $expected ? $error->getMessage() : 'Media is temporarily unavailable. Try again in a moment.';
+    $result = [];
+    if ($rateLimit !== null) {
+        $result['code'] = $rateLimit;
+        if ($error->diagnostic === 'http_429') {
+            $message = $rateLimit === 'provider_search_limit'
+                ? 'The stock provider returned HTTP 429. Its search rate limit was reached. Cached results remain available.'
+                : 'The media download host returned HTTP 429. Its download rate limit was reached.';
+        }
+        if ($error->retryAfter > 0) {
+            header('Retry-After: ' . $error->retryAfter);
+            $result['retry_after'] = $error->retryAfter;
+            $message .= ' Try again in ' . $error->retryAfter . ($error->retryAfter === 1 ? ' second.' : ' seconds.');
+        }
+    }
+    http_response_code($rateLimit !== null ? 429 : ($expected ? 422 : 503));
     if (!$expected) error_log('CreativeOps media request failed (' . get_class($error) . ').');
-    echo json_encode(['error' => $expected ? $error->getMessage() : 'Media is temporarily unavailable. Try again in a moment.']);
+    echo json_encode(['error' => $message] + $result);
 }

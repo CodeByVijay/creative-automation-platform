@@ -1,5 +1,11 @@
 # Agent Handover
 
+## Pixabay stock search rate-limit fix
+
+- The original stock-search warning could follow either 30 application-metered requests or a saved Pixabay HTTP 429 cooldown. The old adapter forced short provider resets to at least 60 seconds and ignored exhausted quota on successful responses. The exact warning was reproduced after four mocked outbound requests and a nine-second provider reset. Production usage logs were outside this investigation.
+- Stock search now uses a UTC rolling 60-second window and keeps the provider’s cooldown on the last outbound search for the key. Cache hits can be served during either limit. Download limits and CDN responses stay on the download path. For an incident, check the **Stock and Media Activity** entries and correlate `search` rows with `diagnostic = 'http_429'`, `created_at` and `retry_at`. Pixabay’s remaining quota reflects other use of the same key. [Pixabay API documentation](https://pixabay.com/api/docs/)
+- Publish `integrations/pixabay.php`, `videos/media.php`, `assets/js/scene-media.js` and `config/config.php` together. The version is 0.2.2 so the picker loads the new JavaScript on refresh. This patch uses the existing Phase 3.3 tables, configuration and cache. Open **Step 4 → Find Media**, choose a stock tab and select **Search**. The batch action still requests suggestions when selected. Use cached queries or a staging fixture for rollout checks.
+
 ## Phase 3.3 — Scene Media and Media Library
 
 - Follow the [Phase 3.3 rollout and Pixabay walkthrough](../README.md#phase-33-scene-media). Apply [upgrade_3_3.sql](../database/upgrade_3_3.sql) to the Studio database before publishing. Fresh installations use [schema.sql](../database/schema.sql). `setup.php` checks the 19 required tables, Fileinfo, and an external writable asset directory.

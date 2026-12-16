@@ -32,6 +32,7 @@ function initSceneMedia(studio) {
     let sceneKey = null;
     let currentPage = null;
     const suggestions = new Map();
+    const stockRequests = new Map();
 
     const activeScene = () => scenes.find(row => row.scene_key === sceneKey);
     const sourceLabel = value => ({product: 'Product photo', stock: 'Pixabay stock', upload: 'Uploaded media'})[value] || 'My Media';
@@ -50,7 +51,11 @@ function initSceneMedia(studio) {
         } catch (error) {
             throw new Error('The media request could not be read. Check your session and the server upload limit.');
         }
-        if (!response.ok || result.error) throw new Error(result.error || 'The media request could not be completed.');
+        if (!response.ok || result.error) {
+            const error = new Error(result.error || 'The media request could not be completed.');
+            error.code = result.code;
+            throw error;
+        }
         return result;
     }
 
@@ -365,6 +370,9 @@ function initSceneMedia(studio) {
         pickerStatus.replaceChildren();
         moreButton.hidden = true;
         updateFilters();
+        if (next === 'image' || next === 'video') {
+            setPickerStatus(provider() ? 'Select Search to find stock media.' : 'Enable a stock provider in API Configuration, or choose Product Media or My Media.');
+        }
     }
 
     function toQuery(scene, includeProducts = false) {
@@ -381,10 +389,18 @@ function initSceneMedia(studio) {
             return {...result, tab: next, q, page};
         }
         if (!provider()) throw new Error('Enable Pixabay in API Configuration, or choose Product Media or My Media.');
-        const result = await request('stock', {q, page, kind: next, aspect: studio.aspect.value,
-            provider_id: providerField.value, category: category.value, orientation: orientation.value});
+        const aspect = studio.aspect.value;
+        const desired = orientation.value === 'auto' ? (({'9:16': 'vertical', '16:9': 'horizontal'})[aspect] || 'all') : orientation.value;
+        const filters = {q, page, kind: next, aspect,
+            provider_id: providerField.value, category: category.value, orientation: next === 'image' ? desired : 'all'};
+        const requestKey = JSON.stringify(filters);
+        let pending = stockRequests.get(requestKey);
+        if (!pending) {
+            pending = request('stock', filters).finally(() => stockRequests.delete(requestKey));
+            stockRequests.set(requestKey, pending);
+        }
+        const result = await pending;
         const tokens = toQuery(scene).split(' ').filter(Boolean);
-        const desired = orientation.value === 'auto' ? ({'9:16': 'vertical', '16:9': 'horizontal'})[studio.aspect.value] : orientation.value;
         const score = item => {
             const label = (item.tags || '').toLowerCase();
             const matches = tokens.filter(word => label.includes(word)).length;
@@ -392,8 +408,7 @@ function initSceneMedia(studio) {
             const repeat = studio.repeat !== 'allow' && usedIds(scene).map(Number).includes(Number(item.asset_id));
             return matches + (shape === desired ? 9 : 0) - (repeat ? 15 : 0) - (studio.repeat === 'recent' && Number(item.recent) ? 10 : 0);
         };
-        result.items.sort((a, b) => score(b) - score(a));
-        return {...result, tab: next, q, page};
+        return {...result, items: [...result.items].sort((a, b) => score(b) - score(a)), tab: next, q, page};
     }
 
     function showResults(page, append = false) {
@@ -469,9 +484,9 @@ function initSceneMedia(studio) {
 
     async function runSearch(page = 1) {
         const scene = activeScene();
-        if (!scene || copying) return;
-        const requestId = ++searchRequest;
         const submit = field('sceneMediaSearch').querySelector('button');
+        if (!scene || copying || submit.disabled) return;
+        const requestId = ++searchRequest;
         submit.disabled = true;
         moreButton.hidden = true;
         const requestTab = tab;
@@ -482,7 +497,7 @@ function initSceneMedia(studio) {
         } catch (error) {
             if (requestId === searchRequest) {
                 setPickerStatus(error.message, 'danger', 'Media Search Failed');
-                moreButton.hidden = true;
+                moreButton.hidden = page === 1 || !currentPage?.more;
             }
         } finally {
             if (requestId === searchRequest) submit.disabled = false;
@@ -498,7 +513,7 @@ function initSceneMedia(studio) {
         switchTab(preferred, suggested?.q ?? (preferred === 'products' || preferred === 'library' ? '' : toQuery(scene)));
         modal.show();
         if (suggested?.items) showResults(suggested);
-        else if (find || preferred === 'products' || preferred === 'library') void runSearch();
+        else if (preferred === 'products' || preferred === 'library') void runSearch();
     }
 
     function clearMedia(scene) {
@@ -613,8 +628,11 @@ function initSceneMedia(studio) {
                     if (!result.items.length && source !== 'library') result = await lookup('library', scene, toQuery(scene, true));
                     suggestions.set(scene.scene_key, result);
                 } catch (error) {
+                    if (error.code === 'application_search_limit' || error.code === 'provider_search_limit') {
+                        notice(error.message, 'danger');
+                        return;
+                    }
                     suggestions.set(scene.scene_key, {tab: source, error: error.message});
-                    if (/rate limit|search limit/i.test(error.message)) break;
                 }
                 finished++;
             }
@@ -664,10 +682,12 @@ function initSceneMedia(studio) {
         notice('Starting timeline loaded. Review scene timings and save the media plan.', 'info');
     });
     picker.querySelectorAll('[data-picker-tab]').forEach(button => button.addEventListener('click', () => {
-        if (copying) return;
         const next = button.dataset.pickerTab;
-        switchTab(next, next === 'products' || next === 'library' ? '' : toQuery(activeScene()));
-        void runSearch();
+        const scene = activeScene();
+        if (copying || next === tab || !scene) return;
+        const local = next === 'products' || next === 'library';
+        switchTab(next, local ? '' : toQuery(scene));
+        if (local) void runSearch();
     }));
     field('sceneMediaSearch').addEventListener('submit', event => {
         event.preventDefault();

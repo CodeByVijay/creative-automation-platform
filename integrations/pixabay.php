@@ -4,14 +4,31 @@ require_once __DIR__ . '/../includes/private_assets.php';
 
 final class StockRequestError extends RuntimeException
 {
-    public function __construct(string $message, public string $diagnostic, public int $retryAfter = 0)
+    public function __construct(string $message, public string $diagnostic, public int $retryAfter = 0, public bool $sent = true)
     {
         parent::__construct($message);
     }
 }
 
+function media_retry_after(array $headers, bool $search): int
+{
+    $retry = $headers['retry-after'] ?? '';
+    $seconds = null;
+    if (preg_match('/\A\d{1,9}\z/', $retry)) {
+        $seconds = (int) $retry;
+    } elseif (preg_match('/\A[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT\z/', $retry)) {
+        $format = 'D, d M Y H:i:s \G\M\T';
+        $date = DateTimeImmutable::createFromFormat('!' . $format, $retry, new DateTimeZone('UTC'));
+        if ($date && $date->format($format) === $retry) $seconds = max(0, $date->getTimestamp() - time());
+    }
+    $reset = $headers['x-ratelimit-reset'] ?? '';
+    if ($search && preg_match('/\A\d{1,9}\z/', $reset)) $seconds = max($seconds ?? 0, (int) $reset);
+    return $seconds === null ? 60 : max(1, $seconds);
+}
+
 // Use the same pinned HTTPS connection for search and bounded, streamed asset copies.
-function media_https_get(string $url, string $query, int $timeout, int $limit, $file = null): string
+function media_https_get(string $url, string $query, int $timeout, int $limit, $file = null,
+    ?callable $startSearch = null, int &$searchRetryAfter = 0): string
 {
     $destination = public_https_destination($url, 'Media URL');
     $address = $destination['addresses'][0];
@@ -26,7 +43,7 @@ function media_https_get(string $url, string $query, int $timeout, int $limit, $
     $bytes = 0;
     $tooLarge = false;
     $writeFailed = false;
-    $retryAfter = 0;
+    $headers = [];
     $curl = curl_init();
     $options = [
         CURLOPT_URL => $url . ($query === '' ? '' : '?' . $query),
@@ -40,9 +57,10 @@ function media_https_get(string $url, string $query, int $timeout, int $limit, $
         CURLOPT_RESOLVE => [$destination['host'] . ':443:' . $pin],
         CURLOPT_CONNECTTIMEOUT => min(5, $timeout),
         CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$retryAfter): int {
-            if (preg_match('/\A(?:retry-after|x-ratelimit-reset):\s*(\d{1,8})\s*\z/i', $line, $parts)) {
-                $retryAfter = max($retryAfter, min(3600, (int) $parts[1]));
+        CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$headers): int {
+            if (str_starts_with($line, 'HTTP/')) $headers = [];
+            if (preg_match('/\A(retry-after|x-ratelimit-remaining|x-ratelimit-reset):[ \t]*([^\r\n]*)/i', $line, $parts)) {
+                $headers[strtolower($parts[1])] = trim($parts[2]);
             }
             return strlen($line);
         },
@@ -72,24 +90,33 @@ function media_https_get(string $url, string $query, int $timeout, int $limit, $
     if ($curl === false || !curl_setopt_array($curl, $options)) {
         throw new StockRequestError('A secure media connection could not be started.', 'curl_init');
     }
+    if ($startSearch !== null) $startSearch();
     $ok = curl_exec($curl);
     $errno = curl_errno($curl);
     $http = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    $sent = $http !== 0 || curl_getinfo($curl, CURLINFO_REQUEST_SIZE) !== 0;
     unset($curl);
+    if ($startSearch !== null && ($http === 429 || preg_match('/\A0+\z/', $headers['x-ratelimit-remaining'] ?? ''))) {
+        $searchRetryAfter = media_retry_after($headers, true);
+    }
+    if ($http === 429) {
+        throw new StockRequestError('The media provider’s rate limit was reached (HTTP 429).', 'http_429',
+            $startSearch !== null ? $searchRetryAfter : media_retry_after($headers, false));
+    }
     if ($tooLarge) throw new StockRequestError('The response exceeded the allowed file size.', 'response_size');
     if ($writeFailed) throw new StockRequestError('The server could not write the media file.', 'storage_write');
     if (!$ok) {
-        throw new StockRequestError($errno === CURLE_OPERATION_TIMEDOUT ? 'The media request timed out.' : 'The media host could not be reached securely.', 'curl_' . $errno);
+        throw new StockRequestError($errno === CURLE_OPERATION_TIMEDOUT ? 'The media request timed out.' : 'The media host could not be reached securely.',
+            'curl_' . $errno, sent: $sent);
     }
     if ($http !== 200) {
         $message = match ($http) {
             400 => 'The media provider rejected the search parameters.',
             401, 403 => 'The media host rejected the request. Check the provider key and account access.',
-            429 => 'The media provider’s rate limit was reached. Try again after the current window.',
             500, 503 => 'The media provider is temporarily unavailable.',
             default => 'The media host did not return an available file or result.',
         };
-        throw new StockRequestError($message . ' (HTTP ' . $http . ')', 'http_' . $http, $http === 429 ? max(60, $retryAfter) : 0);
+        throw new StockRequestError($message . ' (HTTP ' . $http . ')', 'http_' . $http);
     }
     return $body;
 }
@@ -137,11 +164,11 @@ function media_usage(PDO $db, int $admin, ?int $provider, string $action, string
     return (int) $db->lastInsertId();
 }
 
-function settle_media_usage(PDO $db, int $id, string $status, ?int $bytes = null, ?StockRequestError $error = null): void
+function settle_media_usage(PDO $db, int $id, string $status, ?int $bytes = null, ?StockRequestError $error = null, int $retryAfter = 0): void
 {
-    $retry = $error && $error->retryAfter ? gmdate('Y-m-d H:i:s', time() + $error->retryAfter) : null;
-    $db->prepare('UPDATE media_usage_logs SET status=?,bytes=?,diagnostic=?,retry_at=? WHERE id=?')
-        ->execute([$status, $bytes, $error?->diagnostic, $retry, $id]);
+    $retryAfter = $retryAfter ?: ($error?->retryAfter ?? 0);
+    $db->prepare('UPDATE media_usage_logs SET status=?,bytes=?,diagnostic=?,retry_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP()) WHERE id=?')
+        ->execute([$status, $bytes, $error?->diagnostic, $retryAfter ?: null, $id]);
 }
 
 function read_stock_hits(array $hits, string $kind, array $options, string $key): array
@@ -224,6 +251,41 @@ function present_stock_page(array $results, array $options, int $width, int $hei
     return $results;
 }
 
+function cached_stock_page(PDO $db, int $admin, int $provider, string $key, array $options, int $width, int $height): ?array
+{
+    $read = $db->prepare('SELECT results FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');
+    $read->execute([$key]);
+    $stored = $read->fetchColumn();
+    if ($stored === false) return null;
+    media_usage($db, $admin, $provider, 'cache_hit', 'success');
+    return present_stock_page(json_decode($stored, true, 16, JSON_THROW_ON_ERROR), $options, $width, $height);
+}
+
+function check_stock_rate(PDO $db, string $account, int $limit): void
+{
+    // A new outbound search is admitted only after any previous provider cooldown expires.
+    $last = $db->prepare("SELECT TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),retry_at) FROM media_usage_logs
+        WHERE account_key=? AND action='search' AND created_at<=UTC_TIMESTAMP()
+        ORDER BY created_at DESC,id DESC LIMIT 1");
+    $last->execute([$account]);
+    $retry = (int) $last->fetchColumn();
+    if ($retry > 0) {
+        throw new StockRequestError('The stock provider’s search rate limit is active. Cached results remain available.', 'provider_rate_limit', $retry);
+    }
+
+    // Find when enough slots will open, even if the administrator lowered the limit.
+    $window = $db->prepare("SELECT TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),created_at + INTERVAL 60 SECOND) FROM media_usage_logs
+        WHERE account_key=? AND action='search' AND created_at>UTC_TIMESTAMP()-INTERVAL 60 SECOND AND created_at<=UTC_TIMESTAMP()
+        ORDER BY created_at DESC LIMIT 1 OFFSET ?");
+    $window->bindValue(1, $account);
+    $window->bindValue(2, max(0, $limit - 1), PDO::PARAM_INT);
+    $window->execute();
+    $retry = (int) $window->fetchColumn();
+    if ($retry > 0) {
+        throw new StockRequestError('CreativeOps Studio’s configured search limit was reached. Cached results remain available.', 'local_rate_limit', $retry);
+    }
+}
+
 function search_stock(PDO $db, int $admin, array $provider, string $kind, string $text, string $category, string $orientation, int $page, int $width, int $height): array
 {
     $options = stock_options($provider['stock_options']);
@@ -250,26 +312,24 @@ function search_stock(PDO $db, int $admin, array $provider, string $kind, string
     $cacheKey = hash('sha256', serialize([$provider['id'], $account, $url, $authName, $params]));
     $providerId = (int) $provider['id'];
 
+    $cached = cached_stock_page($db, $admin, $providerId, $cacheKey, $options, $width, $height);
+    if ($cached !== null) return $cached;
     $lock = private_asset_lock('stock-' . $account);
     try {
-        $read = $db->prepare('SELECT results FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');
-        $read->execute([$cacheKey]);
-        $stored = $read->fetchColumn();
-        if ($stored !== false) {
-            media_usage($db, $admin, $providerId, 'cache_hit', 'success');
-            return present_stock_page(json_decode($stored, true, 16, JSON_THROW_ON_ERROR), $options, $width, $height);
-        }
-        $recent = $db->prepare("SELECT COUNT(*),MAX(retry_at) FROM media_usage_logs WHERE account_key=? AND action='search'
-            AND (created_at>=UTC_TIMESTAMP()-INTERVAL 60 SECOND OR retry_at>UTC_TIMESTAMP())");
-        $recent->execute([$account]);
-        [$count, $retry] = $recent->fetch(PDO::FETCH_NUM);
-        if ((int) $count >= $options['per_minute'] || ($retry !== null && strtotime($retry . ' UTC') > time())) {
-            throw new StockRequestError('The stock search limit is active. Cached results remain available.', 'local_rate_limit');
-        }
-        $id = media_usage($db, $admin, $providerId, 'search', 'pending', null, $account);
+        $cached = cached_stock_page($db, $admin, $providerId, $cacheKey, $options, $width, $height);
+        if ($cached !== null) return $cached;
+        check_stock_rate($db, $account, (int) $options['per_minute']);
+        $id = null;
+        $retryAfter = 0;
         try {
-            $raw = media_https_get($url, http_build_query([$authName => $key] + $params, '', '&', PHP_QUERY_RFC3986),
-                (int) $provider['timeout_seconds'], 2 * 1048576);
+            $raw = media_https_get(
+                $url, http_build_query([$authName => $key] + $params, '', '&', PHP_QUERY_RFC3986),
+                (int) $provider['timeout_seconds'], 2 * 1048576, null,
+                static function () use ($db, $admin, $providerId, $account, &$id): void {
+                    $id = media_usage($db, $admin, $providerId, 'search', 'pending', null, $account);
+                },
+                $retryAfter
+            );
             $response = json_decode($raw, true, 16);
             if (!is_array($response['hits'] ?? null)) {
                 throw new StockRequestError('The stock provider returned unreadable search results.', 'bad_response');
@@ -278,14 +338,20 @@ function search_stock(PDO $db, int $admin, array $provider, string $kind, string
                 'more' => min(500, (int) ($response['totalHits'] ?? 0)) > $page * $options['per_page'],
                 'cache' => $cacheKey];
             $encoded = json_encode($results, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
-            $expiry = gmdate('Y-m-d H:i:s', time() + $options['cache_hours'] * 3600);
-            $db->prepare('INSERT INTO stock_search_cache (cache_key,provider_id,kind,results,expires_at) VALUES (?,?,?,?,?)
-                ON DUPLICATE KEY UPDATE results=?,expires_at=?')->execute([$cacheKey, $providerId, $kind, $encoded, $expiry, $encoded, $expiry]);
+            $db->prepare('INSERT INTO stock_search_cache (cache_key,provider_id,kind,results,expires_at) VALUES (?,?,?,?,TIMESTAMPADD(HOUR,?,UTC_TIMESTAMP()))
+                ON DUPLICATE KEY UPDATE results=?,expires_at=TIMESTAMPADD(HOUR,?,UTC_TIMESTAMP())')
+                ->execute([$cacheKey, $providerId, $kind, $encoded, (int) $options['cache_hours'], $encoded, (int) $options['cache_hours']]);
             $db->prepare('DELETE FROM stock_search_cache WHERE expires_at<=UTC_TIMESTAMP() ORDER BY expires_at LIMIT 25')->execute();
-            settle_media_usage($db, $id, 'success');
+            settle_media_usage($db, $id, 'success', retryAfter: $retryAfter);
             return present_stock_page($results, $options, $width, $height);
         } catch (Throwable $error) {
-            settle_media_usage($db, $id, 'failed', null, $error instanceof StockRequestError ? $error : null);
+            if ($id !== null) {
+                if ($error instanceof StockRequestError && !$error->sent) {
+                    $db->prepare("DELETE FROM media_usage_logs WHERE id=? AND status='pending'")->execute([$id]);
+                } else {
+                    settle_media_usage($db, $id, 'failed', null, $error instanceof StockRequestError ? $error : null, $retryAfter);
+                }
+            }
             throw $error;
         }
     } finally {
