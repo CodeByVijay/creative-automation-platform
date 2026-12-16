@@ -74,6 +74,9 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
             <a href="<?= e(app_url('settings/general.php')) ?>" class="co-nav-link <?= is_active_nav('set_general', $activePage) ?>" data-co-tooltip="General Settings">
                 <i class="bi bi-sliders"></i><span>General Settings</span>
             </a>
+            <a href="<?= e(app_url('settings/render.php')) ?>" class="co-nav-link <?= is_active_nav('set_render', $activePage) ?>" data-co-tooltip="Render Settings">
+                <i class="bi bi-gear-wide-connected"></i><span>Render Settings</span>
+            </a>
         </div>
     </nav>
 

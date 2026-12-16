@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 $pageTitle = 'Render Settings';
 $pageSubtitle = 'Configure the server that creates your MP4 videos';
-$activePage = 'set_general';
+$activePage = 'set_render';
 include __DIR__ . '/../includes/header.php';
 
 function render_setting_field(string $key, array $field, array $values, string $error, string $invalid): void

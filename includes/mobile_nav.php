@@ -7,7 +7,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
  * CreativeOps Studio — Mobile Header, Offcanvas Drawer & Sticky Bottom Navigation
  */
 $isLibraryPage = in_array($activePage, ['lib_products', 'lib_media', 'lib_voices', 'lib_music', 'lib_scripts'], true);
-$isMorePage = in_array($activePage, ['render_queue', 'set_api', 'set_models', 'set_usage', 'set_brand', 'set_product', 'set_prompts', 'set_general', 'profile'], true);
+$isMorePage = in_array($activePage, ['render_queue', 'set_api', 'set_models', 'set_usage', 'set_brand', 'set_product', 'set_prompts', 'set_general', 'set_render', 'profile'], true);
 ?>
 <!-- Mobile Top Header (< 992px) -->
 <header class="co-mobile-header d-lg-none d-flex align-items-center justify-content-between">
@@ -66,6 +66,7 @@ $isMorePage = in_array($activePage, ['render_queue', 'set_api', 'set_models', 's
             <a href="<?= e(app_url('settings/product_source.php')) ?>" class="co-nav-link <?= is_active_nav('set_product', $activePage) ?>"><i class="bi bi-database-lock"></i><span>Product Source</span></a>
             <a href="<?= e(app_url('settings/prompt_templates.php')) ?>" class="co-nav-link <?= is_active_nav('set_prompts', $activePage) ?>"><i class="bi bi-card-text"></i><span>Prompt Templates</span></a>
             <a href="<?= e(app_url('settings/general.php')) ?>" class="co-nav-link <?= is_active_nav('set_general', $activePage) ?>"><i class="bi bi-sliders"></i><span>General Settings</span></a>
+            <a href="<?= e(app_url('settings/render.php')) ?>" class="co-nav-link <?= is_active_nav('set_render', $activePage) ?>"><i class="bi bi-gear-wide-connected"></i><span>Render Settings</span></a>
         </div>
 
         <div class="co-nav-group mb-0">
