@@ -1771,3 +1771,170 @@ body {
 .co-checklist-item:last-child {
     border-bottom: 0;
 }
+
+/* ==========================================================================
+   AI Auto Create v0.3.1 — Script Sources, Review Stage & Workflow Progress
+   ========================================================================== */
+.co-script-source-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.65rem;
+}
+
+@media (min-width: 768px) {
+    .co-script-source-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.co-source-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    padding: 0.85rem;
+    border: 1.5px solid var(--co-border);
+    border-radius: var(--co-radius-md);
+    background: var(--co-surface);
+    text-align: left;
+    cursor: pointer;
+    min-height: 44px;
+    transition: border-color var(--co-transition), background-color var(--co-transition), box-shadow var(--co-transition);
+}
+
+.co-source-card:hover {
+    border-color: var(--co-border-strong);
+    background: var(--co-bg);
+}
+
+.co-source-card.is-selected {
+    border-color: var(--co-indigo);
+    background: var(--co-indigo-soft);
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.14);
+}
+
+.co-review-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+@media (min-width: 768px) {
+    .co-review-meta-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.co-review-meta-item {
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background: var(--co-bg);
+    min-width: 0;
+}
+
+.co-review-meta-label {
+    font-size: 0.7rem;
+    color: var(--co-text-muted);
+    line-height: 1.2;
+}
+
+.co-review-meta-val {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--co-text);
+    word-break: break-word;
+}
+
+.co-chip-btn.is-future {
+    border-style: dashed;
+    opacity: 0.78;
+    cursor: not-allowed;
+}
+
+/* 9-Step Workflow Progress List */
+.co-workflow-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.co-workflow-step {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background: var(--co-surface);
+    font-size: 0.8rem;
+}
+
+.co-workflow-step.is-human-gate {
+    border-left: 3px solid var(--co-indigo);
+    background: rgba(238, 242, 255, 0.45);
+}
+
+.co-workflow-step.is-completed {
+    border-color: rgba(22, 163, 74, 0.35);
+    background: rgba(22, 163, 74, 0.05);
+}
+
+.co-workflow-step.is-awaiting {
+    border-color: rgba(217, 119, 6, 0.45);
+    background: rgba(254, 243, 199, 0.35);
+}
+
+.co-workflow-step.is-failed {
+    border-color: rgba(220, 38, 38, 0.45);
+    background: rgba(254, 226, 226, 0.35);
+}
+
+.co-workflow-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: var(--co-surface-subtle);
+    color: var(--co-text-secondary);
+    flex-shrink: 0;
+}
+
+.co-workflow-step.is-completed .co-workflow-num {
+    background: var(--co-success);
+    color: #fff;
+}
+
+.co-workflow-step.is-awaiting .co-workflow-num {
+    background: var(--co-warning);
+    color: #fff;
+}
+
+.co-workflow-step.is-failed .co-workflow-num {
+    background: var(--co-danger);
+    color: #fff;
+}
+
+.co-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.co-status-pending { background: #F1F5F9; color: #475569; }
+.co-status-processing { background: #EEF2FF; color: #4338CA; }
+.co-status-awaiting { background: #FEF3C7; color: #92400E; }
+.co-status-completed { background: #DCFCE7; color: #166534; }
+.co-status-failed { background: #FEE2E2; color: #991B1B; }
+.co-status-action { background: #FFEDD5; color: #9A3412; }

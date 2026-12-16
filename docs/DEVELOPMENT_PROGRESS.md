@@ -1,5 +1,23 @@
 # Development Progress
 
+## AI Auto Create Flexible Script Sources & Mandatory Script Review (v0.3.1)
+
+- **Flexible Script Source Selector (`videos/create.php`, `assets/js/auto-create.js`, `assets/css/app.css`)**:
+  - Added `.co-script-source-grid` with three selectable sources: **Generate with AI (Recommended)** (`ai`), **Use My Own Script** (`manual`), and **Use Saved Script** (`saved`), preserving all entered campaign fields across source switches and Manual Studio transfers.
+  - **AI Source**: Displays configured default AI provider and model, keeps provider/model/prompt template overrides collapsed under `#autoAiAdvancedDetails`, and integrates with the existing `videos/generate_script.php` confirmation flow.
+  - **Manual Source**: Provides `#autoManualScript` supporting Hindi, English, Hinglish, and configured languages with live character count (`#autoManualCharCount`) and estimated narration duration (`#autoManualEstDuration`), preserving original text without automatic rewriting and hiding AI generation controls.
+  - **Saved Source**: Enriched `$scriptQuery` in `videos/create.php` to populate `$savedScriptsData` (title, version number, language, approval status, script preview) into searchable Select2 `#autoSavedScriptSelect` and `#autoSavedScriptPreview`, loading into review as a new working copy without overwriting original saved versions.
+- **Mandatory Script Review & Approval Stage (`#autoScriptReviewPanel`)**:
+  - Added dedicated review card with Campaign & Objective, Script Source, AI Provider & Model, Script Version, Character Count, Est. Narration Duration, Target Duration, Estimated API Cost, Recorded API Cost, Approval Status (`Awaiting Approval`, `Approved`, `Re-approval Required`), full editable `#reviewScriptEditor`, and actions (`Edit Script`, `Save Changes`, `Edit Campaign Brief`, `View Previous Versions`, `Regenerate Script` gated on configured AI provider/model, and `Approve & Continue` saving via `videos/save_script.php`).
+  - Added post-approval revision warning (`#reviewRevisionWarning`) when an approved script is edited, listing affected downstream assets (voiceover audio, scene timing & subtitles, smart media planning) without deleting assets or triggering paid API calls.
+  - Prepared 8 future AI quick-improvement chips (`#reviewQuickImproveChips`) and `#reviewCustomRewritePrompt` clearly marked as `Planned AI Feature` and disabled (no simulated AI rewriting).
+- **Provider Failure Fallback & 9-Step Workflow Progress (`#autoProviderFallbackBox`, `#autoWorkflowProgress`)**:
+  - Added `#autoProviderFallbackBox` preserving campaign brief and script on AI provider unavailability/failure with **Retry**, **Use My Own Script**, and **Use Saved Script** actions plus a future local rule-based scene planning notice.
+  - Added 9-step `#autoWorkflowList` distinguishing `Pending`, `Processing`, `Awaiting Approval`, `Completed`, `Failed`, and `Action Required`, highlighting Step 3 (Script Review & Approval) and Step 8 (Final Video Review) as Mandatory Human Approval gates.
+- **Dynamic Controls & Cache-Busting (`videos/create.php`, `config/config.php`)**:
+  - Dynamically loaded `video_duration` (including `35s` default), `typical_min`, and `typical_max` from `app_settings($db)`, added `#autoCustomDuration` (`15–90s`) with inline validation, and updated `APP_VERSION` to `0.3.1` (`?v=0.3.1` verified via `asset_url()`).
+- **Verification**: `php -l` passed on `videos/create.php` and `config/config.php`; `node --check` passed on `assets/js/auto-create.js`, `assets/js/app.js`, `assets/js/voiceover.js`, and `assets/js/scene-media.js`. Interactive headless Chromium/Playwright and live database testing were not executed because Chromium/Playwright and a running MySQL/Apache instance are not available in this sandbox.
+
 ## Creative Studio Frontend Redesign (v0.3.0)
 
 - **Design System & Shell (`assets/css/app.css`, `includes/header.php`)**: Added visual-first Creative Studio components (`.co-mode-card`, `.co-choice-card`, `.co-chip-btn`, `.co-product-chip`, `.co-scene-card`, `.co-voice-card`, `.co-timeline-shell`, `.co-timeline-clip`, `.co-subtitle-sample`, `.co-project-card`, `.co-checklist-item`) while preserving Bootstrap 5.3.3, Bootstrap Icons, jQuery, Select2, 44px mobile touch targets, and zero external CDNs.

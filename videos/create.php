@@ -30,7 +30,11 @@ $brand = $brandQuery->fetch(PDO::FETCH_ASSOC) ?: [
     'business_name' => '', 'website_url' => '', 'primary_color' => '#1E3A8A', 'secondary_color' => '#4F46E5',
     'cta' => '', 'contact' => '', 'subtitle_style' => 'modern_bold', 'logo_url' => '',
 ];
-$duration = (int) $defaults['video_duration'];
+$duration = max(15, min(90, (int) ($defaults['video_duration'] ?? 35)));
+$typicalMin = max(15, min(90, (int) ($defaults['typical_min'] ?? 30)));
+$typicalMax = max(15, min(90, (int) ($defaults['typical_max'] ?? 40)));
+$durationPresets = array_values(array_unique(array_merge([15, 30, 35, 45, 60], [$duration])));
+sort($durationPresets);
 $ratio = $defaults['aspect_ratio'];
 $sizes = ['9:16' => '1080×1920', '1:1' => '1080×1080', '16:9' => '1920×1080'];
 $sizes[$ratio] = $defaults['video_width'] . '×' . $defaults['video_height'];
@@ -38,7 +42,8 @@ $providerQuery = $db->prepare("SELECT id, name, service_type FROM api_providers 
     AND (service_type <> 'script' OR chat_protocol = 'openai_chat') ORDER BY name");
 $providerQuery->execute();
 $providers = $providerQuery->fetchAll(PDO::FETCH_ASSOC);
-$modelQuery = $db->prepare("SELECT m.id, m.name, m.provider_id FROM ai_models m JOIN api_providers p ON p.id = m.provider_id
+$modelQuery = $db->prepare("SELECT m.id, m.name, m.provider_id, m.input_inr_per_million, m.output_inr_per_million
+    FROM ai_models m JOIN api_providers p ON p.id = m.provider_id
     WHERE m.active = 1 AND p.active = 1 AND p.service_type = 'script' AND p.chat_protocol = 'openai_chat' ORDER BY m.name");
 $modelQuery->execute();
 $models = $modelQuery->fetchAll(PDO::FETCH_ASSOC);
@@ -47,10 +52,52 @@ $promptQuery->execute();
 $templates = $promptQuery->fetchAll(PDO::FETCH_ASSOC);
 $voices = voiceover_choices($db);
 $voiceHistory = $draftId ? voiceover_history($db, (int) $admin['id'], (int) $draftId) : [];
-$scriptQuery = $db->prepare('SELECT v.id,v.draft_id,d.title FROM script_versions v
-    JOIN script_drafts d ON d.id=v.draft_id WHERE d.admin_id=? ORDER BY d.updated_at DESC,d.id DESC,v.id DESC');
+$scriptQuery = $db->prepare('SELECT v.id, v.draft_id, d.title, d.approved, v.content, v.created_at
+    FROM script_versions v
+    JOIN script_drafts d ON d.id = v.draft_id
+    WHERE d.admin_id = ?
+    ORDER BY d.updated_at DESC, d.id DESC, v.id DESC');
 $scriptQuery->execute([$admin['id']]);
 $scriptChoices = $scriptQuery->fetchAll(PDO::FETCH_ASSOC);
+
+$languageLabels = campaign_languages();
+$draftVersionTotals = [];
+foreach ($scriptChoices as $row) {
+    $did = (int) $row['draft_id'];
+    $draftVersionTotals[$did] = ($draftVersionTotals[$did] ?? 0) + 1;
+}
+$draftVersionSeen = [];
+$savedScriptsData = [];
+foreach ($scriptChoices as $row) {
+    $did = (int) $row['draft_id'];
+    $seen = $draftVersionSeen[$did] ?? 0;
+    $versionNum = $draftVersionTotals[$did] - $seen;
+    $draftVersionSeen[$did] = $seen + 1;
+    $decoded = json_decode((string) $row['content'], true);
+    $fieldsData = is_array($decoded['fields'] ?? null) ? $decoded['fields'] : [];
+    $langCode = (string) ($fieldsData['language'] ?? 'en');
+    $savedScriptsData[] = [
+        'version_id' => (int) $row['id'],
+        'draft_id' => $did,
+        'title' => (string) $row['title'],
+        'approved' => (bool) ($decoded['approved'] ?? $row['approved']),
+        'version_number' => $versionNum,
+        'created_at' => (string) $row['created_at'],
+        'language' => $langCode,
+        'language_label' => $languageLabels[$langCode] ?? strtoupper($langCode),
+        'script' => (string) ($decoded['script'] ?? ''),
+        'duration' => (string) ($fieldsData['duration'] ?? $duration),
+        'campaign_objective' => (string) ($fieldsData['campaign_objective'] ?? ''),
+        'campaign_type' => (string) ($fieldsData['campaign_type'] ?? 'product_promotion'),
+        'target_audience' => (string) ($fieldsData['target_audience'] ?? ''),
+        'tone' => (string) ($fieldsData['tone'] ?? ''),
+        'call_to_action' => (string) ($fieldsData['call_to_action'] ?? ''),
+        'provider_id' => (string) ($fieldsData['provider_id'] ?? ''),
+        'model_id' => (string) ($fieldsData['model_id'] ?? ''),
+        'products' => is_array($decoded['products'] ?? null) ? $decoded['products'] : [],
+        'scenes' => is_array($decoded['scenes'] ?? null) ? $decoded['scenes'] : [],
+    ];
+}
 $products = [];
 $source = product_source($db);
 if (!empty($source['active'])) {
@@ -75,11 +122,24 @@ $goalIcons = [
     'custom' => 'bi-sliders',
 ];
 
+$defaultScriptProviderId = 0;
 $defaultScriptProviderName = '';
+$defaultScriptModelId = 0;
+$defaultScriptModelName = '';
 foreach ($providers as $p) {
     if ($p['service_type'] === 'script') {
+        $defaultScriptProviderId = (int) $p['id'];
         $defaultScriptProviderName = $p['name'];
         break;
+    }
+}
+if ($defaultScriptProviderId > 0) {
+    foreach ($models as $m) {
+        if ((int) $m['provider_id'] === $defaultScriptProviderId) {
+            $defaultScriptModelId = (int) $m['id'];
+            $defaultScriptModelName = $m['name'];
+            break;
+        }
     }
 }
 $defaultVoiceName = '';
@@ -141,31 +201,38 @@ include __DIR__ . '/../includes/header.php';
 </section>
 
 <!-- ========================================================================
-     MODE 1: AI AUTO CREATE (Frontend Experience Prepared for Future Backend)
+     MODE 1: AI AUTO CREATE (Flexible Script Sources & Mandatory Review)
      ======================================================================== -->
 <section id="aiAutoCreatePanel" class="<?= $initialMode === 'auto' ? '' : 'd-none' ?>">
     <div class="row g-3 align-items-start">
         <div class="col-12 col-xl-8 d-flex flex-column gap-3">
-            <div class="co-card">
-                <div class="co-card-header">
+            <!-- STAGE 1: Campaign Brief & Flexible Script Source -->
+            <div class="co-card" id="autoBriefCard">
+                <div class="co-card-header flex-wrap gap-2">
                     <div>
-                        <h3 class="h6 fw-bold mb-0"><i class="bi bi-stars text-primary me-1"></i>Tell us about your video</h3>
-                        <small class="text-muted">No video editing experience needed — pick a goal and describe your idea</small>
+                        <h3 class="h6 fw-bold mb-0"><i class="bi bi-stars text-primary me-1"></i>Campaign Brief &amp; Script Source</h3>
+                        <small class="text-muted">Describe your video, pick a script source, then review &amp; approve before spending credits</small>
                     </div>
+                    <span class="co-badge co-badge-indigo">Step 1–2 of 9</span>
                 </div>
                 <div class="co-card-body d-flex flex-column gap-3">
-                    <!-- Campaign Idea + Suggestions -->
+                    <div class="row g-2">
+                        <div class="col-12 col-md-5">
+                            <label for="autoCampaignName" class="form-label small fw-semibold">Campaign Name <span class="text-muted fw-normal">(Optional)</span></label>
+                            <input type="text" class="form-control" id="autoCampaignName" maxlength="120" placeholder="e.g., Fresh Harvest Weekend">
+                        </div>
+                        <div class="col-12 col-md-7">
+                            <label for="autoCampaignIdea" class="form-label small fw-semibold">Campaign Idea / Objective *</label>
+                            <input type="text" class="form-control" id="autoCampaignIdea" maxlength="300" placeholder="e.g., Weekend fresh harvest offer with doorstep delivery">
+                        </div>
+                    </div>
                     <div>
-                        <label for="autoCampaignIdea" class="form-label small fw-semibold">Campaign Idea *</label>
-                        <input type="text" class="form-control" id="autoCampaignIdea" maxlength="300" placeholder="e.g., Weekend fresh harvest offer with doorstep delivery">
-                        <div class="mt-2">
-                            <span class="small text-muted d-block mb-1">Need inspiration? Tap a suggested idea:</span>
-                            <div class="co-chip-list" id="autoIdeaChips">
-                                <button type="button" class="co-chip-btn" data-idea="Weekend special offer on fresh bestsellers with fast delivery" data-goal="product_promotion">Weekend Product Offer</button>
-                                <button type="button" class="co-chip-btn" data-idea="Welcome new customers with a first-order discount" data-goal="customer_acquisition">First-Order Welcome</button>
-                                <button type="button" class="co-chip-btn" data-idea="How our product solves everyday shopping hassle in minutes" data-goal="problem_solution">Problem &amp; Solution</button>
-                                <button type="button" class="co-chip-btn" data-idea="Festive celebration bundle for families and gifting" data-goal="festival_campaign">Festive Bundle</button>
-                            </div>
+                        <span class="small text-muted d-block mb-1">Need inspiration? Tap a suggested idea:</span>
+                        <div class="co-chip-list" id="autoIdeaChips">
+                            <button type="button" class="co-chip-btn" data-idea="Weekend special offer on fresh bestsellers with fast delivery" data-goal="product_promotion">Weekend Product Offer</button>
+                            <button type="button" class="co-chip-btn" data-idea="Welcome new customers with a first-order discount" data-goal="customer_acquisition">First-Order Welcome</button>
+                            <button type="button" class="co-chip-btn" data-idea="How our product solves everyday shopping hassle in minutes" data-goal="problem_solution">Problem &amp; Solution</button>
+                            <button type="button" class="co-chip-btn" data-idea="Festive celebration bundle for families and gifting" data-goal="festival">Festive Bundle</button>
                         </div>
                     </div>
 
@@ -194,7 +261,7 @@ include __DIR__ . '/../includes/header.php';
                         </div>
                     </div>
 
-                    <!-- Language & Duration -->
+                    <!-- Language & Dynamic Duration -->
                     <div class="row g-3">
                         <div class="col-12 col-md-6">
                             <label class="form-label small fw-semibold">Language</label>
@@ -205,12 +272,19 @@ include __DIR__ . '/../includes/header.php';
                             </div>
                         </div>
                         <div class="col-12 col-md-6">
-                            <label class="form-label small fw-semibold">Video Duration</label>
-                            <div class="co-chip-list" id="autoDurationChips">
-                                <?php foreach ([15, 30, 45, 60] as $secOption): ?>
+                            <label for="autoCustomDuration" class="form-label small fw-semibold">Video Duration <span class="text-muted fw-normal">(15–90s)</span></label>
+                            <div class="co-chip-list mb-2" id="autoDurationChips">
+                                <?php foreach ($durationPresets as $secOption): ?>
                                     <button type="button" class="co-chip-btn <?= $duration === $secOption ? 'is-active' : '' ?>" data-duration-value="<?= $secOption ?>"><?= $secOption ?>s</button>
                                 <?php endforeach; ?>
                             </div>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white">Custom</span>
+                                <input type="number" class="form-control" id="autoCustomDuration" min="15" max="90" step="1" value="<?= $duration ?>" aria-label="Custom video duration in seconds">
+                                <span class="input-group-text bg-white">sec</span>
+                            </div>
+                            <div class="invalid-feedback" id="autoDurationError">Enter a duration between 15 and 90 seconds.</div>
+                            <div class="form-text">Saved default: <strong><?= $duration ?>s</strong> &middot; Recommended range: <?= $typicalMin ?>–<?= $typicalMax ?>s.</div>
                         </div>
                     </div>
 
@@ -237,7 +311,7 @@ include __DIR__ . '/../includes/header.php';
                     <!-- Optional Featured Products -->
                     <?php if ($products): ?>
                     <div>
-                        <label class="form-label small fw-semibold">Featured Products <span class="text-muted fw-normal">(Optional · up to 5)</span></label>
+                        <label for="autoProductSearch" class="form-label small fw-semibold">Featured Products <span class="text-muted fw-normal">(Optional · up to 5)</span></label>
                         <div id="autoSelectedProductChips" class="d-flex flex-wrap gap-2 mb-2"></div>
                         <div class="input-group input-group-sm mb-2">
                             <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
@@ -261,10 +335,141 @@ include __DIR__ . '/../includes/header.php';
                     </div>
                     <?php endif; ?>
 
-                    <!-- Advanced Preferences (Collapsed) -->
+                    <!-- FLEXIBLE SCRIPT SOURCE SELECTOR -->
+                    <div class="border-top pt-3">
+                        <label class="form-label small fw-semibold d-block mb-1">Script Source *</label>
+                        <p class="small text-muted mb-2">Choose how to prepare your script. Your campaign details are always preserved when switching sources.</p>
+                        <div class="co-script-source-grid mb-3" id="autoScriptSourceCards" role="radiogroup" aria-label="Script source">
+                            <button type="button" class="co-source-card is-selected" data-script-source="ai" role="radio" aria-checked="true">
+                                <div class="d-flex align-items-center justify-content-between gap-2 w-100">
+                                    <span class="fw-bold small"><i class="bi bi-magic text-primary me-1"></i>Generate with AI</span>
+                                    <span class="co-badge co-badge-indigo">Recommended</span>
+                                </div>
+                                <span class="text-muted" style="font-size: 0.74rem;">Create a tailored script from your brief using your configured AI provider.</span>
+                            </button>
+
+                            <button type="button" class="co-source-card" data-script-source="manual" role="radio" aria-checked="false">
+                                <div class="d-flex align-items-center justify-content-between gap-2 w-100">
+                                    <span class="fw-bold small"><i class="bi bi-pencil-square text-primary me-1"></i>Use My Own Script</span>
+                                    <span class="co-badge co-badge-neutral">Zero AI Cost</span>
+                                </div>
+                                <span class="text-muted" style="font-size: 0.74rem;">Paste or write your script in Hindi, English, or Hinglish without AI rewriting.</span>
+                            </button>
+
+                            <button type="button" class="co-source-card" data-script-source="saved" role="radio" aria-checked="false">
+                                <div class="d-flex align-items-center justify-content-between gap-2 w-100">
+                                    <span class="fw-bold small"><i class="bi bi-journal-bookmark text-primary me-1"></i>Use Saved Script</span>
+                                    <span class="co-badge co-badge-neutral"><?= count($savedScriptsData) ?> Versions</span>
+                                </div>
+                                <span class="text-muted" style="font-size: 0.74rem;">Pick from your Script Library and edit as a new copy without overwriting.</span>
+                            </button>
+                        </div>
+
+                        <!-- Source Panel 1: Generate with AI -->
+                        <div id="autoSourceAiPanel" class="p-3 rounded-3 border bg-light">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <div class="small">
+                                    <span class="text-muted">Default AI Setup:</span>
+                                    <?php if ($defaultScriptProviderId && $defaultScriptModelId): ?>
+                                        <strong class="text-dark" id="autoDefaultProviderSummary"><?= e($defaultScriptProviderName . ' · ' . $defaultScriptModelName) ?></strong>
+                                    <?php else: ?>
+                                        <strong class="text-warning-emphasis" id="autoDefaultProviderSummary">No active script provider/model configured</strong>
+                                    <?php endif; ?>
+                                </div>
+                                <a href="<?= e(app_url('settings/api_configuration.php')) ?>" class="small text-decoration-none fw-semibold">Configure Providers</a>
+                            </div>
+                            <?php if (!$defaultScriptProviderId || !$defaultScriptModelId): ?>
+                                <div class="alert alert-warning small d-flex align-items-start gap-2 mb-2">
+                                    <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+                                    <div>
+                                        <strong>AI script provider unavailable.</strong> Configure an active script provider and model in API Configuration, or switch to <strong>Use My Own Script</strong> or <strong>Use Saved Script</strong> above.
+                                    </div>
+                                </div>
+                            <?php endif; ?>
+                            <details class="mt-2" id="autoAiAdvancedDetails">
+                                <summary class="co-settings-summary small fw-semibold text-secondary">
+                                    <i class="bi bi-sliders me-1"></i>Advanced AI Provider &amp; Prompt Settings
+                                </summary>
+                                <div class="row g-2 mt-2">
+                                    <div class="col-12 col-md-4">
+                                        <label for="autoAiProvider" class="form-label small fw-semibold mb-1">AI Provider</label>
+                                        <select class="form-select form-select-sm" id="autoAiProvider">
+                                            <option value="">Select provider</option>
+                                            <?php foreach ($providers as $provider): ?>
+                                                <?php if ($provider['service_type'] === 'script'): ?>
+                                                    <option value="<?= (int) $provider['id'] ?>"<?= selected_option($defaultScriptProviderId, $provider['id']) ?>><?= e($provider['name']) ?></option>
+                                                <?php endif; ?>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="autoAiModel" class="form-label small fw-semibold mb-1">AI Model</label>
+                                        <select class="form-select form-select-sm" id="autoAiModel">
+                                            <option value="">Select model</option>
+                                            <?php foreach ($models as $model): ?>
+                                                <option value="<?= (int) $model['id'] ?>" data-provider="<?= (int) $model['provider_id'] ?>"<?= selected_option($defaultScriptModelId, $model['id']) ?>><?= e($model['name']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="autoAiTemplate" class="form-label small fw-semibold mb-1">Prompt Template</label>
+                                        <select class="form-select form-select-sm" id="autoAiTemplate">
+                                            <option value="">Default brief prompt</option>
+                                            <?php foreach ($templates as $template): ?>
+                                                <option value="<?= (int) $template['id'] ?>" data-campaign="<?= e($template['campaign_type']) ?>"><?= e($template['name']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                </div>
+                            </details>
+                        </div>
+
+                        <!-- Source Panel 2: Use My Own Script -->
+                        <div id="autoSourceManualPanel" class="p-3 rounded-3 border bg-light d-none">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <label for="autoManualScript" class="form-label small fw-semibold mb-0">Your Script (Hindi, English, Hinglish, or configured language) *</label>
+                                <div class="d-flex align-items-center gap-2 small">
+                                    <span class="co-badge co-badge-neutral"><span id="autoManualCharCount">0</span> chars</span>
+                                    <span class="co-badge co-badge-neutral">Est. <strong id="autoManualEstDuration" class="ms-1">0s</strong></span>
+                                </div>
+                            </div>
+                            <textarea class="form-control mb-2" id="autoManualScript" rows="6" maxlength="8000" placeholder="Write or paste your narration script here... Your exact wording will be preserved without automatic AI rewriting."></textarea>
+                            <div class="small text-muted d-flex align-items-start gap-2">
+                                <i class="bi bi-info-circle-fill text-primary flex-shrink-0 mt-1" aria-hidden="true"></i>
+                                <span>Your script is preserved exactly as entered. Remaining video creation steps (voiceover, scene planning, media, branding, and rendering) work without requiring an AI script generation API.</span>
+                            </div>
+                        </div>
+
+                        <!-- Source Panel 3: Use Saved Script -->
+                        <div id="autoSourceSavedPanel" class="p-3 rounded-3 border bg-light d-none">
+                            <?php if ($savedScriptsData): ?>
+                                <label for="autoSavedScriptSelect" class="form-label small fw-semibold">Search &amp; Select Saved Script Version *</label>
+                                <select class="form-select mb-2" id="autoSavedScriptSelect" data-select2="true">
+                                    <option value="">Search by campaign name, language, or version...</option>
+                                    <?php foreach ($savedScriptsData as $item): ?>
+                                        <option value="<?= (int) $item['version_id'] ?>">
+                                            <?= e($item['title'] . ' · v' . $item['version_number'] . ' (' . $item['language_label'] . ') · ' . ($item['approved'] ? 'Approved' : 'Draft')) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <div id="autoSavedMetaBadges" class="d-flex flex-wrap gap-2 mb-2 d-none"></div>
+                                <div id="autoSavedScriptPreviewWrap" class="d-none">
+                                    <div class="small fw-semibold text-muted mb-1">Script Preview <span class="fw-normal">(Editing in the next stage creates a new version without overwriting this saved copy)</span></div>
+                                    <div id="autoSavedScriptPreview" class="p-2 px-3 rounded border bg-white small" style="max-height: 150px; overflow-y: auto; white-space: pre-wrap;"></div>
+                                </div>
+                            <?php else: ?>
+                                <div class="small text-muted d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                                    <span>No saved scripts found in your Script Library yet.</span>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" id="autoSwitchToManualFromEmpty">Write My Own Script</button>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <!-- Advanced Preferences (Collapsed by default) -->
                     <details class="border rounded-3 p-3 bg-light">
                         <summary class="co-settings-summary small fw-semibold">
-                            <i class="bi bi-sliders me-1"></i>Advanced Preferences (Optional Tone, Key Message &amp; Instructions)
+                            <i class="bi bi-sliders me-1"></i>Advanced Preferences (Optional Tone, Call to Action &amp; Instructions)
                         </summary>
                         <div class="row g-2 mt-1">
                             <div class="col-12 col-md-6">
@@ -285,37 +490,251 @@ include __DIR__ . '/../includes/header.php';
                     <!-- Action Bar -->
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
                         <button type="button" class="btn btn-primary co-btn-primary" id="aiAutoCreateBtn">
-                            <i class="bi bi-stars me-1"></i>Create My Video
+                            <i class="bi bi-stars me-1"></i><span id="aiAutoCreateBtnLabel">Generate &amp; Review Script</span>
                         </button>
                         <button type="button" class="btn btn-outline-secondary" id="transferToManualBtn">
                             Continue in Manual Studio <i class="bi bi-arrow-right ms-1"></i>
                         </button>
                     </div>
 
-                    <!-- Honest Future Automation Notice & Pipeline Preview -->
                     <div id="aiAutoStatusNotice" hidden></div>
-                    <div class="p-3 rounded-3 border bg-light">
-                        <div class="small fw-semibold mb-2">Planned AI Auto Create Workflow</div>
-                        <div class="co-pipeline-row">
-                            <span class="co-pipeline-node"><i class="bi bi-1-circle"></i>Brief</span>
-                            <i class="bi bi-chevron-right text-muted small"></i>
-                            <span class="co-pipeline-node"><i class="bi bi-magic"></i>AI Creative Director</span>
-                            <i class="bi bi-chevron-right text-muted small"></i>
-                            <span class="co-pipeline-node"><i class="bi bi-mic"></i>Voiceover</span>
-                            <i class="bi bi-chevron-right text-muted small"></i>
-                            <span class="co-pipeline-node"><i class="bi bi-images"></i>Smart Media</span>
-                            <i class="bi bi-chevron-right text-muted small"></i>
-                            <span class="co-pipeline-node"><i class="bi bi-palette"></i>Branding</span>
-                            <i class="bi bi-chevron-right text-muted small"></i>
-                            <span class="co-pipeline-node"><i class="bi bi-check2-circle"></i>Review &amp; Render</span>
+
+                    <!-- AI Provider Failure & Manual Fallback Panel -->
+                    <div id="autoProviderFallbackBox" class="alert alert-danger small mb-0 d-none" role="alert">
+                        <div class="d-flex align-items-start gap-2 mb-2">
+                            <i class="bi bi-x-circle-fill fs-6 flex-shrink-0 mt-1" aria-hidden="true"></i>
+                            <div class="flex-grow-1">
+                                <div class="fw-bold" id="autoFallbackTitle">AI Script Provider Unavailable</div>
+                                <div id="autoFallbackMessage">Your campaign brief and any entered script have been preserved.</div>
+                            </div>
                         </div>
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <button type="button" class="btn btn-danger btn-sm" id="autoFallbackRetryBtn">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Retry AI Generation
+                            </button>
+                            <button type="button" class="btn btn-outline-dark btn-sm" id="autoFallbackManualBtn">
+                                <i class="bi bi-pencil-square me-1"></i>Use My Own Script
+                            </button>
+                            <button type="button" class="btn btn-outline-dark btn-sm" id="autoFallbackSavedBtn">
+                                <i class="bi bi-journal-bookmark me-1"></i>Use Saved Script
+                            </button>
+                        </div>
+                        <div class="text-muted border-top pt-2" style="font-size: 0.74rem;">
+                            <i class="bi bi-cpu me-1"></i><strong>Future Fallback:</strong> Local rule-based scene planning for manual &amp; saved scripts (no AI script API required) is planned for the upcoming automation backend. You can continue now in Manual Studio without losing your brief.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STAGE 2: Mandatory Script Review & Approval -->
+            <div class="co-card" id="autoScriptReviewPanel">
+                <div class="co-card-header flex-wrap gap-2">
+                    <div>
+                        <h3 class="h6 fw-bold mb-0"><i class="bi bi-shield-check text-primary me-1"></i>Script Review &amp; Approval <span class="text-muted fw-normal">(Mandatory Gate)</span></h3>
+                        <small class="text-muted">Every script must be reviewed and approved before paid voiceover or media steps</small>
+                    </div>
+                    <span class="co-badge co-badge-warning" id="reviewApprovalBadge">Awaiting Approval</span>
+                </div>
+                <div class="co-card-body d-flex flex-column gap-3">
+                    <!-- Post-Approval Revision Warning -->
+                    <div id="reviewRevisionWarning" class="alert alert-warning small d-flex align-items-start gap-2 mb-0 d-none" role="alert">
+                        <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+                        <div>
+                            <strong>Script edited after approval — Re-approval Required.</strong>
+                            <div>Review and approve your updated script before continuing. Downstream assets that may require regeneration once automation is enabled:</div>
+                            <ul class="mb-1 ps-3 mt-1">
+                                <li>Voiceover audio</li>
+                                <li>Scene timing &amp; subtitles</li>
+                                <li>Smart media planning</li>
+                            </ul>
+                            <span class="text-muted">Existing saved script versions and generated assets are preserved; no paid API calls are triggered automatically.</span>
+                        </div>
+                    </div>
+
+                    <!-- Review Metadata Grid -->
+                    <div class="co-review-meta-grid">
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">Campaign &amp; Objective</div>
+                            <div class="co-review-meta-val" id="reviewCampaignMeta">Not entered yet</div>
+                        </div>
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">Script Source</div>
+                            <div class="co-review-meta-val" id="reviewSourceMeta">Generate with AI</div>
+                        </div>
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">AI Provider &amp; Model</div>
+                            <div class="co-review-meta-val" id="reviewProviderMeta"><?= e(($defaultScriptProviderName && $defaultScriptModelName) ? ($defaultScriptProviderName . ' · ' . $defaultScriptModelName) : 'Not configured') ?></div>
+                        </div>
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">Script Version</div>
+                            <div class="co-review-meta-val" id="reviewVersionMeta">Working Draft</div>
+                        </div>
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">Characters &amp; Est. Duration</div>
+                            <div class="co-review-meta-val"><span id="reviewCharCount">0</span> chars &middot; <span id="reviewEstDuration">0s</span></div>
+                        </div>
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">Target Duration</div>
+                            <div class="co-review-meta-val" id="reviewTargetDuration"><?= $duration ?>s</div>
+                        </div>
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">Estimated API Cost</div>
+                            <div class="co-review-meta-val" id="reviewEstCostMeta">Not available</div>
+                        </div>
+                        <div class="co-review-meta-item">
+                            <div class="co-review-meta-label">Recorded API Cost</div>
+                            <div class="co-review-meta-val" id="reviewRecordedCostMeta">&#8377;0.00</div>
+                        </div>
+                    </div>
+
+                    <!-- Full Readable & Editable Script -->
+                    <div>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                            <label for="reviewScriptEditor" class="form-label small fw-semibold mb-0">Full Script for Approval</label>
+                            <span class="small text-muted" id="reviewCopyHint">Edits here sync to Manual Studio without overwriting saved library versions.</span>
+                        </div>
+                        <textarea class="form-control" id="reviewScriptEditor" rows="6" maxlength="8000" placeholder="Generate a script with AI, write your own script, or select a saved script above to review and approve it here..."></textarea>
+                    </div>
+
+                    <!-- Future Quick Script Improvement Options -->
+                    <div class="p-3 rounded-3 border bg-light">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <span class="small fw-semibold"><i class="bi bi-magic me-1 text-primary"></i>Quick Script Improvement Options</span>
+                            <span class="co-badge co-badge-neutral">Planned AI Feature</span>
+                        </div>
+                        <div class="co-chip-list mb-2" id="reviewQuickImproveChips">
+                            <?php foreach ([
+                                'More Engaging', 'Stronger Opening Hook', 'Shorter Script', 'More Emotional',
+                                'More Professional', 'More Conversational', 'Better Call to Action', 'Simplify Language'
+                            ] as $improveLabel): ?>
+                                <button type="button" class="co-chip-btn is-future" disabled title="AI-assisted rewriting will be enabled in the upcoming automation backend"><?= e($improveLabel) ?></button>
+                            <?php endforeach; ?>
+                        </div>
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="form-control" id="reviewCustomRewritePrompt" maxlength="300" placeholder="Optional custom rewriting instruction (available in upcoming AI automation backend)..." disabled>
+                            <button type="button" class="btn btn-outline-secondary" disabled>Apply (Planned)</button>
+                        </div>
+                    </div>
+
+                    <div id="reviewActionStatus" hidden></div>
+
+                    <!-- Review Action Buttons -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="reviewEditScriptBtn">
+                                <i class="bi bi-pencil me-1"></i>Edit Script
+                            </button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="reviewSaveChangesBtn">
+                                <i class="bi bi-save me-1"></i>Save Changes
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="reviewEditBriefBtn">
+                                <i class="bi bi-arrow-up me-1"></i>Edit Campaign Brief
+                            </button>
+                            <a href="<?= e(app_url('libraries/scripts.php')) ?>" class="btn btn-outline-secondary btn-sm" id="reviewVersionsLink">
+                                <i class="bi bi-clock-history me-1"></i>View Previous Versions
+                            </a>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="reviewRegenerateBtn"
+                                <?= ($defaultScriptProviderId && $defaultScriptModelId) ? '' : 'disabled title="Configure an active AI script provider and model first"' ?>>
+                                <i class="bi bi-arrow-clockwise me-1"></i>Regenerate Script
+                            </button>
+                        </div>
+                        <button type="button" class="btn btn-success btn-sm fw-semibold" id="reviewApproveBtn">
+                            <i class="bi bi-check2-circle me-1"></i>Approve &amp; Continue
+                        </button>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Saved Brand & Default Providers Sidebar -->
+        <!-- Sidebar: 9-Step Workflow Progress & Saved Brand Defaults -->
         <div class="col-12 col-xl-4 d-flex flex-column gap-3">
+            <!-- 9-Step AI Auto Create Workflow Progress -->
+            <div class="co-card" id="autoWorkflowProgress">
+                <div class="co-card-header">
+                    <div>
+                        <h3 class="h6 fw-bold mb-0">Auto Create Workflow</h3>
+                        <small class="text-muted">Human approval required at Steps 3 &amp; 8</small>
+                    </div>
+                </div>
+                <div class="co-card-body">
+                    <div class="co-workflow-list" id="autoWorkflowList">
+                        <div class="co-workflow-step" data-wf-step="1">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">1</span>
+                                <span class="fw-semibold text-truncate">Campaign Brief</span>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="1">Pending</span>
+                        </div>
+                        <div class="co-workflow-step" data-wf-step="2">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">2</span>
+                                <span class="fw-semibold text-truncate">Script Source Ready</span>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="2">Pending</span>
+                        </div>
+                        <div class="co-workflow-step is-human-gate is-awaiting" data-wf-step="3">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">3</span>
+                                <div class="min-width-0">
+                                    <div class="fw-semibold text-truncate">Review &amp; Approve Script</div>
+                                    <div class="text-muted" style="font-size:0.68rem;">Mandatory Human Approval</div>
+                                </div>
+                            </div>
+                            <span class="co-status-pill co-status-awaiting" data-wf-badge="3">Awaiting Approval</span>
+                        </div>
+                        <div class="co-workflow-step" data-wf-step="4">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">4</span>
+                                <span class="text-truncate">Automatic Voiceover</span>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="4">Pending</span>
+                        </div>
+                        <div class="co-workflow-step" data-wf-step="5">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">5</span>
+                                <span class="text-truncate">Automatic Scene Planning</span>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="5">Pending</span>
+                        </div>
+                        <div class="co-workflow-step" data-wf-step="6">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">6</span>
+                                <span class="text-truncate">Smart Media Selection</span>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="6">Pending</span>
+                        </div>
+                        <div class="co-workflow-step" data-wf-step="7">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">7</span>
+                                <span class="text-truncate">Branding &amp; Timeline</span>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="7">Pending</span>
+                        </div>
+                        <div class="co-workflow-step is-human-gate" data-wf-step="8">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">8</span>
+                                <div class="min-width-0">
+                                    <div class="fw-semibold text-truncate">Final Video Review</div>
+                                    <div class="text-muted" style="font-size:0.68rem;">Mandatory Human Approval</div>
+                                </div>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="8">Pending</span>
+                        </div>
+                        <div class="co-workflow-step" data-wf-step="9">
+                            <div class="d-flex align-items-center gap-2 min-width-0">
+                                <span class="co-workflow-num">9</span>
+                                <span class="text-truncate">Render &amp; Download MP4</span>
+                            </div>
+                            <span class="co-status-pill co-status-pending" data-wf-badge="9">Pending</span>
+                        </div>
+                    </div>
+                    <div class="small text-muted mt-2 pt-2 border-top">
+                        Steps 4–9 automation &amp; FFmpeg rendering are planned. Once your script is approved, click <strong>Continue in Manual Studio</strong> to complete Voiceover, Timeline, Branding, and Review today.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Saved Brand & Default Providers -->
             <div class="co-card">
                 <div class="co-card-header">
                     <h3 class="h6 fw-bold mb-0">Saved Brand &amp; Defaults</h3>
@@ -335,7 +754,9 @@ include __DIR__ . '/../includes/header.php';
                         <span>&middot; CTA: <strong><?= e($brand['cta'] ?: 'Not set') ?></strong></span>
                     </div>
                     <div class="border-top pt-2 mt-1 d-flex flex-column gap-1 text-muted">
+                        <div>Default Duration: <strong class="text-dark"><?= $duration ?>s (<?= $typicalMin ?>–<?= $typicalMax ?>s)</strong></div>
                         <div>Script Provider: <strong class="text-dark"><?= e($defaultScriptProviderName ?: 'Not configured') ?></strong></div>
+                        <div>Default Model: <strong class="text-dark"><?= e($defaultScriptModelName ?: 'Not configured') ?></strong></div>
                         <div>Default Voice: <strong class="text-dark"><?= e($defaultVoiceName ?: 'Not configured') ?></strong></div>
                         <div>Stock Media: <strong class="text-dark"><?= e($stockChoices ? $stockChoices[0]['name'] : 'Not configured') ?></strong></div>
                     </div>
@@ -524,11 +945,11 @@ include __DIR__ . '/../includes/header.php';
                             <span class="input-group-text bg-white small">sec</span>
                         </div>
                         <div class="d-flex flex-wrap gap-1 mt-1" id="manualDurationChips">
-                            <?php foreach ([15, 30, 45, 60] as $secOption): ?>
-                                <button type="button" class="co-chip-btn" style="min-height:30px;padding:0.15rem 0.55rem;" data-manual-duration="<?= $secOption ?>"><?= $secOption ?>s</button>
+                            <?php foreach ($durationPresets as $secOption): ?>
+                                <button type="button" class="co-chip-btn <?= $duration === $secOption ? 'is-active' : '' ?>" style="min-height:30px;padding:0.15rem 0.55rem;" data-manual-duration="<?= $secOption ?>"><?= $secOption ?>s</button>
                             <?php endforeach; ?>
                         </div>
-                        <div class="form-text" id="typicalDuration">Recommended: <?= (int) $defaults['typical_min'] ?>–<?= (int) $defaults['typical_max'] ?> sec</div>
+                        <div class="form-text" id="typicalDuration">Recommended: <?= $typicalMin ?>–<?= $typicalMax ?> sec (Default: <?= $duration ?>s)</div>
                     </div>
 
                     <!-- Visual Aspect Ratio Cards (Synced with #aspectRatio) -->
@@ -1035,6 +1456,7 @@ include __DIR__ . '/../includes/header.php';
 
 <script defer src="<?= e(asset_url('js/voiceover.js')) ?>"></script>
 <script defer src="<?= e(asset_url('js/scene-media.js')) ?>"></script>
+<script defer src="<?= e(asset_url('js/auto-create.js')) ?>"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     var currentStep = 1;
@@ -1566,107 +1988,40 @@ document.addEventListener('DOMContentLoaded', function () {
     bindProductSearch('manualProductSearch', 'manualProductList');
     bindProductSearch('autoProductSearch', 'autoProductList');
 
-    /* AI Auto Create Brief Interactions */
-    var autoIdea = document.getElementById('autoCampaignIdea');
-    var autoAudience = document.getElementById('autoTargetAudience');
-    var autoLang = <?= json_encode(array_key_first(campaign_languages()) ?: 'en') ?>;
-    var autoDuration = <?= (int) $duration ?>;
-    var autoGoal = 'product_promotion';
-    var autoRatio = <?= json_encode($ratio) ?>;
-
-    document.querySelectorAll('#autoIdeaChips [data-idea]').forEach(function (chip) {
-        chip.addEventListener('click', function () {
-            if (autoIdea) autoIdea.value = chip.getAttribute('data-idea') || '';
-            var g = chip.getAttribute('data-goal');
-            if (g) {
-                autoGoal = g;
-                document.querySelectorAll('#autoGoalCards [data-goal-value]').forEach(function (c) {
-                    c.classList.toggle('is-selected', c.getAttribute('data-goal-value') === g);
-                });
+    /* AI Auto Create Controller */
+    if (typeof window.initAutoCreateStudio === 'function') {
+        window.initAutoCreateStudio({
+            savedScripts: <?= json_encode($savedScriptsData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+            models: <?= json_encode($models, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+            languageLabels: <?= json_encode($languageLabels, JSON_HEX_TAG) ?>,
+            defaultLang: <?= json_encode(array_key_first(campaign_languages()) ?: 'en') ?>,
+            defaultDuration: <?= (int) $duration ?>,
+            defaultRatio: <?= json_encode($ratio) ?>,
+            getRecordedCost: function () { return wizardState.recordedVoiceCost; },
+            saveDraft: function (approve, text) { return saveDraft(approve, text); },
+            triggerAiGenerate: function () { return generateScript(null); },
+            switchToManual: function () {
+                setCreationMode('manual');
+                goToStep(1);
+            },
+            onLoadSavedCopy: function (item) {
+                draftId = 0;
+                scriptVersion = 0;
+                if (item.language) document.getElementById('campaignLanguage').value = item.language;
+                if (item.duration) {
+                    videoDuration.value = String(item.duration);
+                    videoDuration.dispatchEvent(new Event('input'));
+                }
+                if (Array.isArray(item.scenes) && item.scenes.length) {
+                    storyboardList.textContent = '';
+                    item.scenes.forEach(addStoryboardScene);
+                }
+            },
+            onScriptSyncedToManual: function (approvedFlag) {
+                updateScriptEstimate();
+                setApproved(Boolean(approvedFlag));
             }
         });
-    });
-    document.querySelectorAll('#autoGoalCards [data-goal-value]').forEach(function (card) {
-        card.addEventListener('click', function () {
-            autoGoal = card.getAttribute('data-goal-value');
-            document.querySelectorAll('#autoGoalCards [data-goal-value]').forEach(function (c) {
-                c.classList.toggle('is-selected', c === card);
-            });
-        });
-    });
-    document.querySelectorAll('#autoAudienceChips [data-audience]').forEach(function (chip) {
-        chip.addEventListener('click', function () {
-            if (autoAudience) autoAudience.value = chip.getAttribute('data-audience') || '';
-        });
-    });
-    document.querySelectorAll('#autoLanguageChips [data-lang-value]').forEach(function (chip) {
-        chip.addEventListener('click', function () {
-            autoLang = chip.getAttribute('data-lang-value');
-            document.querySelectorAll('#autoLanguageChips [data-lang-value]').forEach(function (c) {
-                c.classList.toggle('is-active', c === chip);
-            });
-        });
-    });
-    document.querySelectorAll('#autoDurationChips [data-duration-value]').forEach(function (chip) {
-        chip.addEventListener('click', function () {
-            autoDuration = Number(chip.getAttribute('data-duration-value'));
-            document.querySelectorAll('#autoDurationChips [data-duration-value]').forEach(function (c) {
-                c.classList.toggle('is-active', c === chip);
-            });
-        });
-    });
-    document.querySelectorAll('#autoRatioCards [data-ratio-value]').forEach(function (card) {
-        card.addEventListener('click', function () {
-            autoRatio = card.getAttribute('data-ratio-value');
-            document.querySelectorAll('#autoRatioCards [data-ratio-value]').forEach(function (c) {
-                c.classList.toggle('is-selected', c === card);
-            });
-        });
-    });
-
-    function transferAutoBriefToManual() {
-        var ideaText = autoIdea ? autoIdea.value.trim() : '';
-        if (ideaText) {
-            if (!campaignName.value.trim()) campaignName.value = ideaText.slice(0, 80);
-            document.getElementById('campaignGoal').value = ideaText;
-        }
-        campaign.value = autoGoal;
-        campaign.dispatchEvent(new Event('change'));
-        if (autoAudience && autoAudience.value.trim()) {
-            document.getElementById('targetAudience').value = autoAudience.value.trim();
-        }
-        document.getElementById('campaignLanguage').value = autoLang;
-        videoDuration.value = String(autoDuration);
-        videoDuration.dispatchEvent(new Event('input'));
-        aspectRatio.value = autoRatio;
-        aspectRatio.dispatchEvent(new Event('change'));
-        var autoTone = document.getElementById('autoTone');
-        var autoCta = document.getElementById('autoCta');
-        var autoNotes = document.getElementById('autoNotes');
-        if (autoTone && autoTone.value.trim()) document.getElementById('campaignTone').value = autoTone.value.trim();
-        if (autoCta && autoCta.value.trim()) {
-            campaignCta.value = autoCta.value.trim();
-            campaignCta.dispatchEvent(new Event('input'));
-        }
-        if (autoNotes && autoNotes.value.trim()) document.getElementById('campaignNotes').value = autoNotes.value.trim();
-        campaignName.dispatchEvent(new Event('input'));
-        setCreationMode('manual');
-        goToStep(1);
-    }
-
-    var aiAutoCreateBtn = document.getElementById('aiAutoCreateBtn');
-    if (aiAutoCreateBtn) {
-        aiAutoCreateBtn.addEventListener('click', function () {
-            var box = document.getElementById('aiAutoStatusNotice');
-            var msg = 'End-to-end AI Auto Create orchestration (AI Creative Director, automatic voiceover, and smart media selection) is pending backend implementation. Click "Continue in Manual Studio" to create your video now using this brief.';
-            if (window.CreativeOps && window.CreativeOps.renderAlert) {
-                window.CreativeOps.renderAlert(box, 'info', msg, 'AI Auto Create Pending Backend');
-            }
-        });
-    }
-    var transferBtn = document.getElementById('transferToManualBtn');
-    if (transferBtn) {
-        transferBtn.addEventListener('click', transferAutoBriefToManual);
     }
 
     applySubtitleStyle();
@@ -1969,7 +2324,11 @@ document.addEventListener('DOMContentLoaded', function () {
             if (result.generation_token) generationToken.value = result.generation_token;
             if (!response.ok) {
                 reloadRequired = response.status === 409;
-                showGenerationStatus(result.error || 'The provider could not generate this draft.', 'danger');
+                var errMsg = result.error || 'The provider could not generate this draft.';
+                showGenerationStatus(errMsg, 'danger');
+                if (!sceneCard) {
+                    document.dispatchEvent(new CustomEvent('studio:ai-script-failed', {detail: {error: errMsg}}));
+                }
                 return;
             }
             if (sceneCard) {
@@ -1980,12 +2339,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 scriptEditor.value = result.script;
                 storyboardList.textContent = '';
                 result.scenes.forEach(addStoryboardScene);
+                document.dispatchEvent(new CustomEvent('studio:ai-script-generated', {detail: result}));
             }
             updateScriptEstimate();
             showGenerationStatus(sceneCard ? 'Scene replaced. Review it and save the draft.' : 'Script and storyboard ready. Review and save your draft.', 'success');
         } catch (error) {
             reloadRequired = true;
-            showGenerationStatus('The response could not be read. Your draft is still here. Reload before submitting another request.', 'danger');
+            var catchMsg = 'The response could not be read. Your draft is still here. Reload before submitting another request.';
+            showGenerationStatus(catchMsg, 'danger');
+            if (!sceneCard) {
+                document.dispatchEvent(new CustomEvent('studio:ai-script-failed', {detail: {error: catchMsg}}));
+            }
         } finally {
             generating = false;
             generateButton.disabled = reloadRequired;

@@ -1,5 +1,15 @@
 # Agent Handover
 
+## AI Auto Create Flexible Script Sources & Mandatory Script Review (v0.3.1)
+
+- **UI/UX & Frontend Complete (`APP_VERSION = '0.3.1'`)**: Updated `config/config.php` (`?v=0.3.1` cache-busting on all local CSS/JS assets via `asset_url()`), `videos/create.php`, `assets/js/auto-create.js`, `assets/css/app.css`, `AGENTS.md`, `docs/UI_GUIDELINES.md`, and `docs/DEVELOPMENT_PROGRESS.md`. All existing form contracts, CSRF tokens, `save_script.php`, `generate_script.php`, and Manual Studio Steps 1–6 remain preserved.
+- **Codex Backend Integration Points (Updated)**:
+  1. **AI Auto Create Orchestrator (`videos/create.php` `#aiAutoCreatePanel`, `assets/js/auto-create.js`)**: Consume `#autoCampaignName`, `#autoCampaignIdea`, `#autoGoalCards`, `#autoTargetAudience`, `#autoLanguageChips`, `#autoCustomDuration`, `#autoRatioCards`, `#productSelection`, selected script source (`ai` / `manual` / `saved`), and the mandatory `#reviewApproveBtn` approval gate (`save_script.php` `approved=1`) before triggering paid voiceover (`videos/voiceover.php`) or media selection.
+  2. **AI Creative Director & Local Rule-Based Scene Planning**: Populate scene purpose labels (`Hook`, `Problem`, `Product Introduction`, `Product Usage`, `Benefits`, `Emotional Connection`, `Call to Action`), wire `#reviewQuickImproveChips` and `#reviewCustomRewritePrompt` to real backend rewriting (preserving original versions), and implement local rule-based scene planning for `manual` and `saved` scripts when AI providers are unavailable.
+  3. **Post-Approval Revision Invalidation**: When `#reviewRevisionWarning` is triggered after editing an approved script, implement explicit user-confirmed downstream regeneration/invalidation for voiceover, scene timing, subtitles, and media planning while retaining version/asset history.
+  4. **Smart Media Selection (`includes/media_panel.php`, `assets/js/scene-media.js`)**: Populate recommended media source, reason, and suggested English keywords per scene, and wire `#autoSelectMediaBtn`.
+  5. **Audio Waveform & Phase 4.1 FFmpeg Rendering**: Provide real audio peak data for Step 4's timeline audio bar, enforce Final Video Review approval (Workflow Step 8), and implement `render_jobs`, background worker, `rendering/queue.php`, and MP4 download in Step 6.
+
 ## Creative Studio Frontend Redesign & Codex Backend Integration Points
 
 - **Frontend Redesign Complete (UI/UX Only · v0.3.0)**: `config/config.php` (`APP_VERSION = '0.3.0'`, cache-busting `?v=0.3.0` on all local CSS/JS assets via `asset_url()`), `dashboard.php`, `videos/create.php`, `videos/index.php`, `libraries/scripts.php`, `includes/header.php`, `includes/voiceover_panel.php`, `includes/media_panel.php`, `assets/css/app.css`, `assets/js/voiceover.js`, `assets/js/scene-media.js`, `AGENTS.md`, and `docs/UI_GUIDELINES.md` have been updated to the visual-first Creative Studio design system. All existing form field names, IDs, CSRF tokens, and backend endpoints are preserved.
