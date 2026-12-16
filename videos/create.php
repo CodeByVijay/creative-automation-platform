@@ -235,7 +235,10 @@ include __DIR__ . '/../includes/header.php';
                         </div>
                         <div class="col-12 col-md-7">
                             <label for="autoCampaignIdea" class="form-label small fw-semibold">Campaign Idea / Objective *</label>
-                            <input type="text" class="form-control" id="autoCampaignIdea" maxlength="300" placeholder="e.g., Weekend fresh harvest offer with doorstep delivery">
+                            <textarea class="form-control" id="autoCampaignIdea" rows="3" data-objective-limit="<?= CAMPAIGN_OBJECTIVE_LIMIT ?>"
+                                aria-describedby="autoCampaignIdeaCount autoCampaignIdeaError" placeholder="e.g., Weekend fresh harvest offer with doorstep delivery"></textarea>
+                            <div class="invalid-feedback" id="autoCampaignIdeaError"></div>
+                            <div class="form-text text-end" id="autoCampaignIdeaCount">0 / <?= CAMPAIGN_OBJECTIVE_LIMIT ?> characters</div>
                         </div>
                     </div>
                     <div>
@@ -512,12 +515,13 @@ include __DIR__ . '/../includes/header.php';
                     <div id="aiAutoStatusNotice" hidden></div>
 
                     <!-- AI Provider Failure & Manual Fallback Panel -->
-                    <div id="autoProviderFallbackBox" class="alert alert-danger small mb-0 d-none" role="alert">
+                    <div id="autoProviderFallbackBox" class="alert alert-danger small mb-0 d-none">
                         <div class="d-flex align-items-start gap-2 mb-2">
                             <i class="bi bi-x-circle-fill fs-6 flex-shrink-0 mt-1" aria-hidden="true"></i>
-                            <div class="flex-grow-1">
+                            <div class="flex-grow-1 text-break" role="alert">
                                 <div class="fw-bold" id="autoFallbackTitle">AI Script Provider Unavailable</div>
                                 <div id="autoFallbackMessage">Your campaign brief and any entered script have been preserved.</div>
+                                <div id="autoGenerationDiagnostics"></div>
                             </div>
                         </div>
                         <div class="d-flex flex-wrap gap-2 mb-2">
@@ -903,8 +907,10 @@ include __DIR__ . '/../includes/header.php';
 
                     <div class="col-12">
                         <label for="campaignGoal" class="form-label small fw-semibold">Campaign Idea / Objective *</label>
-                        <input type="text" class="form-control" id="campaignGoal" maxlength="300" required
-                            placeholder="e.g., Encourage new shoppers to place their first order">
+                        <textarea class="form-control" id="campaignGoal" rows="3" data-objective-limit="<?= CAMPAIGN_OBJECTIVE_LIMIT ?>" required
+                            aria-describedby="campaignGoalCount campaignGoalError" placeholder="e.g., Encourage new shoppers to place their first order"></textarea>
+                        <div class="invalid-feedback" id="campaignGoalError"></div>
+                        <div class="form-text text-end" id="campaignGoalCount">0 / <?= CAMPAIGN_OBJECTIVE_LIMIT ?> characters</div>
                     </div>
 
                     <!-- Visual Campaign Goal Cards (Synced with #campaignObjective) -->
@@ -2010,6 +2016,54 @@ document.addEventListener('DOMContentLoaded', function () {
     bindProductSearch('manualProductSearch', 'manualProductList');
     bindProductSearch('autoProductSearch', 'autoProductList');
 
+    function validateObjective(field, required) {
+        var count = Array.from(field.value).length;
+        var limit = Number(field.dataset.objectiveLimit);
+        var message = count > limit ? 'Use up to ' + limit + ' characters.'
+            : required && !field.value.trim() ? 'Enter a Campaign Idea / Objective.' : '';
+        document.getElementById(field.id + 'Count').textContent = count.toLocaleString() + ' / ' + limit.toLocaleString() + ' characters';
+        document.getElementById(field.id + 'Error').textContent = message;
+        field.setCustomValidity(message);
+        field.classList.toggle('is-invalid', Boolean(message));
+        field.setAttribute('aria-invalid', message ? 'true' : 'false');
+        return !message;
+    }
+
+    document.querySelectorAll('[data-objective-limit]').forEach(function (field) {
+        field.addEventListener('input', function () { validateObjective(field, false); });
+        validateObjective(field, false);
+    });
+
+    function showScriptDiagnostics(container, diagnostic) {
+        if (!container || !diagnostic) return;
+        var details = document.createElement('details');
+        details.className = 'mt-2 text-break';
+        var summary = document.createElement('summary');
+        summary.textContent = 'Technical details';
+        var list = document.createElement('ul');
+        list.className = 'mb-0 mt-1 ps-3';
+        var tokens = diagnostic.tokens || {};
+        var unknown = 'Unavailable';
+        var rows = [
+            ['Operation', diagnostic.operation], ['Failure stage', diagnostic.stage], ['HTTP status', diagnostic.http_status],
+            ['Request ID', diagnostic.request_id], ['Finish reason', diagnostic.finish_reason],
+            ['Input tokens', tokens.input], ['Output tokens', tokens.output], ['Total tokens', tokens.total]
+        ];
+        if (diagnostic.curl_code) rows.push(['cURL error code', diagnostic.curl_code]);
+        rows.forEach(function (row) {
+            var item = document.createElement('li');
+            item.textContent = row[0] + ': ' + (row[1] ?? unknown);
+            list.appendChild(item);
+        });
+        (diagnostic.validation_errors || []).forEach(function (error) {
+            var item = document.createElement('li');
+            item.textContent = error;
+            list.appendChild(item);
+        });
+        details.append(summary, list);
+        container.appendChild(details);
+    }
+
     /* AI Auto Create Controller */
     if (typeof window.initAutoCreateStudio === 'function') {
         window.initAutoCreateStudio({
@@ -2021,7 +2075,9 @@ document.addEventListener('DOMContentLoaded', function () {
             defaultRatio: <?= json_encode($ratio) ?>,
             getRecordedCost: function () { return wizardState.recordedVoiceCost; },
             saveDraft: function (approve, text) { return saveDraft(approve, text); },
-            triggerAiGenerate: function () { return generateScript(null); },
+            triggerAiGenerate: function () { return generateScript(null, true); },
+            validateObjective: validateObjective,
+            showDiagnostics: showScriptDiagnostics,
             switchToManual: function () {
                 setCreationMode('manual');
                 goToStep(1);
@@ -2110,9 +2166,11 @@ document.addEventListener('DOMContentLoaded', function () {
     var generating = false;
 
     function setApproved(approved) {
+        var changed = approved !== (approveBtn.getAttribute('aria-pressed') === 'true');
         approveBtn.setAttribute('aria-pressed', approved ? 'true' : 'false');
         approvalBadge.textContent = approved ? 'Approved' : 'Draft';
         approvalBadge.className = approved ? 'co-badge co-badge-success' : 'co-badge co-badge-neutral';
+        if (changed) document.dispatchEvent(new Event('studio:script-approval-changed'));
     }
 
     function updateScriptEstimate() {
@@ -2144,13 +2202,15 @@ document.addEventListener('DOMContentLoaded', function () {
         setApproved(false);
     });
 
-    function showGenerationStatus(message, style) {
+    function showGenerationStatus(message, style, heading, diagnostic) {
         if (window.CreativeOps && window.CreativeOps.renderAlert) {
-            window.CreativeOps.renderAlert(generationStatus, style, message);
+            window.CreativeOps.renderAlert(generationStatus, style, message, heading);
+            showScriptDiagnostics(generationStatus.lastElementChild, diagnostic);
             return;
         }
         generationStatus.className = 'alert alert-' + style + ' small';
-        generationStatus.textContent = message;
+        generationStatus.textContent = heading ? heading + '. ' + message : message;
+        showScriptDiagnostics(generationStatus, diagnostic);
         generationStatus.hidden = false;
     }
 
@@ -2200,6 +2260,13 @@ document.addEventListener('DOMContentLoaded', function () {
         saveDraftButton.disabled = true;
         approveBtn.disabled = true;
         try {
+            if (!validateObjective(objective, false)) {
+                if (!manualWorkspace.classList.contains('d-none')) {
+                    goToStep(1);
+                    objective.focus();
+                }
+                return null;
+            }
             var content = draftContent();
             if (manualText !== undefined) content.script = manualText;
             var form = new FormData(generationForm);
@@ -2247,7 +2314,7 @@ document.addEventListener('DOMContentLoaded', function () {
         scriptEditor.value = savedDraft.script;
         storyboardList.textContent = '';
         savedDraft.scenes.forEach(addStoryboardScene);
-        [campaignName, campaignCta, videoDuration, aspectRatio].forEach(function (field) { field.dispatchEvent(new Event('input')); });
+        [campaignName, objective, campaignCta, videoDuration, aspectRatio].forEach(function (field) { field.dispatchEvent(new Event('input')); });
         aspectRatio.dispatchEvent(new Event('change'));
         updateScriptEstimate();
         setApproved(Boolean(savedDraft.approved));
@@ -2269,9 +2336,9 @@ document.addEventListener('DOMContentLoaded', function () {
         version: <?= (int) $versionId ?>,
         getVersion: function () { return scriptVersion; },
         getDraftId: function () { return draftId; },
+        isScriptApproved: function () { return approveBtn.getAttribute('aria-pressed') === 'true'; },
         rememberDraft: rememberDraft,
         saveDraft: saveDraft,
-        draftContent: draftContent,
         scriptEditor: scriptEditor,
         duration: videoDuration,
         campaignName: campaignName,
@@ -2318,20 +2385,27 @@ document.addEventListener('DOMContentLoaded', function () {
         if (button) generateScript(button.closest('.co-scene-card'));
     });
 
-    async function generateScript(sceneCard) {
+    async function generateScript(sceneCard, fromAuto) {
         if (generating) return;
+        function reportFailure(result) {
+            showGenerationStatus(result.error, 'danger', result.title, result.diagnostic);
+            if (fromAuto) document.dispatchEvent(new CustomEvent('studio:ai-script-failed', {detail: result}));
+        }
         if (!scriptProvider.value || !scriptModel.value) {
-            showGenerationStatus('Choose an AI provider and model before generating.', 'warning');
+            reportFailure({title: 'AI Provider and Model Required', error: 'Choose an AI provider and model before generating.'});
             return;
         }
-        if (!objective.value.trim()) {
-            showGenerationStatus('Enter a campaign objective in Step 1 before generating.', 'warning');
+        if (!validateObjective(objective, true)) {
+            if (!fromAuto) {
+                goToStep(1);
+                objective.focus();
+            }
             return;
         }
         var products = document.getElementById('productSelection');
         var selection = products ? Array.from(products.selectedOptions) : [];
         if (selection.length > 5) {
-            showGenerationStatus('Choose up to five products in Step 1.', 'warning');
+            reportFailure({title: 'Too Many Products', error: 'Choose up to five products in the campaign brief.'});
             return;
         }
         var scene = sceneCard ? sceneValues(sceneCard) : null;
@@ -2363,23 +2437,21 @@ document.addEventListener('DOMContentLoaded', function () {
         var reloadRequired = false;
         generateButton.disabled = true;
         regenerateButton.disabled = true;
-        showGenerationStatus('Generating the script and storyboard…', 'info');
+        showGenerationStatus('Generating the script and storyboard…', 'loading');
+        if (fromAuto) document.dispatchEvent(new Event('studio:ai-script-started'));
         try {
             var response = await fetch(generationForm.action, {method: 'POST', body: form, credentials: 'same-origin'});
             if (response.redirected || response.status === 403) {
                 reloadRequired = true;
-                showGenerationStatus('Your session expired. Reload the wizard and sign in again.', 'warning');
+                reportFailure({title: 'Session Expired', error: 'Reload the wizard and sign in again.'});
                 return;
             }
             var result = await response.json();
             if (result.generation_token) generationToken.value = result.generation_token;
             if (!response.ok) {
                 reloadRequired = response.status === 409;
-                var errMsg = result.error || 'The provider could not generate this draft.';
-                showGenerationStatus(errMsg, 'danger');
-                if (!sceneCard) {
-                    document.dispatchEvent(new CustomEvent('studio:ai-script-failed', {detail: {error: errMsg}}));
-                }
+                result.error = result.error || 'The provider could not generate this draft.';
+                reportFailure(result);
                 return;
             }
             if (sceneCard) {
@@ -2390,21 +2462,19 @@ document.addEventListener('DOMContentLoaded', function () {
                 scriptEditor.value = result.script;
                 storyboardList.textContent = '';
                 result.scenes.forEach(addStoryboardScene);
-                document.dispatchEvent(new CustomEvent('studio:ai-script-generated', {detail: result}));
+                if (fromAuto) document.dispatchEvent(new CustomEvent('studio:ai-script-generated', {detail: result}));
             }
             updateScriptEstimate();
             showGenerationStatus(sceneCard ? 'Scene replaced. Review it and save the draft.' : 'Script and storyboard ready. Review and save your draft.', 'success');
         } catch (error) {
             reloadRequired = true;
             var catchMsg = 'The response could not be read. Your draft is still here. Reload before submitting another request.';
-            showGenerationStatus(catchMsg, 'danger');
-            if (!sceneCard) {
-                document.dispatchEvent(new CustomEvent('studio:ai-script-failed', {detail: {error: catchMsg}}));
-            }
+            reportFailure({title: 'Generation Response Unreadable', error: catchMsg});
         } finally {
             generating = false;
             generateButton.disabled = reloadRequired;
             regenerateButton.disabled = reloadRequired;
+            if (fromAuto) document.dispatchEvent(new CustomEvent('studio:ai-script-finished', {detail: {reloadRequired: reloadRequired}}));
         }
     }
 

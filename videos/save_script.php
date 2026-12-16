@@ -17,6 +17,12 @@ try {
         || !is_string($content['script']) || !is_array($content['scenes']) || !is_array($content['fields'])) {
         throw new InvalidArgumentException('The draft could not be read.');
     }
+    if (array_key_exists('campaign_objective', $content['fields'])) {
+        if (!is_string($content['fields']['campaign_objective'])) {
+            throw new InvalidArgumentException('Enter a valid Campaign Idea / Objective.');
+        }
+        $content['fields']['campaign_objective'] = campaign_objective($content['fields']['campaign_objective']);
+    }
     $approved = checked_setting('approved');
     if ($approved && trim($content['script']) === '') {
         throw new InvalidArgumentException('Write a script before approving it.');

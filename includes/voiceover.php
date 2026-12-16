@@ -71,27 +71,27 @@ function voiceover_request(PDO $db, int $adminId, bool $lock): array
     $duration = setting_integer('duration', 'Target duration', 15, 90);
     $draftId = setting_integer('draft_id', 'Campaign', 1, 4294967295, true);
     $versionId = setting_integer('script_version_id', 'Script version', 1, 4294967295, true);
-    $title = setting_text('title', 'Campaign name', 120, false) ?: 'Untitled campaign';
+    if ($kind === 'voiceover' && ($draftId === null || $versionId === null)) {
+        throw new InvalidArgumentException('Review and approve the script in Step 2 before generating a voiceover.');
+    }
     if ($draftId !== null) {
         $query = $db->prepare('SELECT id FROM script_drafts WHERE id=? AND admin_id=?' . $lockSql);
         $query->execute([$draftId, $adminId]);
         if (!$query->fetchColumn()) throw new InvalidArgumentException('Campaign could not be found.');
     }
     if ($versionId !== null) {
-        $query = $db->prepare('SELECT id FROM script_versions WHERE id=? AND draft_id=?');
+        $query = $db->prepare('SELECT content FROM script_versions WHERE id=? AND draft_id=?');
         $query->execute([$versionId, $draftId]);
-        if (!$query->fetchColumn()) throw new InvalidArgumentException('Script version could not be found in this campaign.');
-    }
-    $draft = null;
-    if ($kind === 'voiceover' && $draftId === null) {
-        $raw = post_value('draft_content');
-        $draft = strlen($raw) <= 100000 ? json_decode($raw, true, 12) : null;
-        if (!is_array($draft) || !is_array($draft['fields'] ?? null) || !is_array($draft['scenes'] ?? null)) {
-            throw new InvalidArgumentException('The campaign draft could not be read.');
+        $content = $query->fetchColumn();
+        if ($content === false) throw new InvalidArgumentException('Script version could not be found in this campaign.');
+        if ($kind === 'voiceover') {
+            $version = json_decode($content, true);
+            $script = $version['script'] ?? null;
+            if (empty($version['approved']) || !is_string($script)
+                || trim(str_replace(["\r\n", "\r"], "\n", $script)) !== $text) {
+                throw new InvalidArgumentException('Review and approve this narration in Step 2 before generating a voiceover.');
+            }
         }
-        $draft['script'] = $text;
-        $draft['fields']['duration'] = (string) $duration;
-        $draft['approved'] = 0;
     }
     $payload = [
         'text' => $text,
@@ -114,7 +114,7 @@ function voiceover_request(PDO $db, int $adminId, bool $lock): array
     if ($loudness !== null) $payload['loudness'] = (float) $loudness;
     if ($options['dict_id'] !== '') $payload['dict_id'] = $options['dict_id'];
     $cost = number_format($characters * (float) $rate / 1000, 8, '.', '');
-    return compact('kind', 'voiceId', 'voice', 'provider', 'payload', 'characters', 'duration', 'draftId', 'versionId', 'title', 'draft', 'cost');
+    return compact('kind', 'voiceId', 'voice', 'provider', 'payload', 'characters', 'duration', 'draftId', 'versionId', 'cost');
 }
 
 // A terminated PHP worker may leave a reservation and a partial file.

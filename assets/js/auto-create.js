@@ -22,6 +22,8 @@
             reapprovalRequired: false,
             scriptReady: false,
             providerFailed: false,
+            generating: false,
+            reloadRequired: false,
             versionLabel: 'Working Draft',
             lastSavedApprovedText: ''
         };
@@ -62,6 +64,7 @@
             fallbackBox: document.getElementById('autoProviderFallbackBox'),
             fallbackTitle: document.getElementById('autoFallbackTitle'),
             fallbackMessage: document.getElementById('autoFallbackMessage'),
+            generationDiagnostics: document.getElementById('autoGenerationDiagnostics'),
             fallbackRetryBtn: document.getElementById('autoFallbackRetryBtn'),
             fallbackManualBtn: document.getElementById('autoFallbackManualBtn'),
             fallbackSavedBtn: document.getElementById('autoFallbackSavedBtn'),
@@ -165,7 +168,9 @@
 
             setWorkflowStepStatus(1, hasBrief ? 'completed' : 'pending', hasBrief ? 'Completed' : 'Pending');
 
-            if (state.providerFailed && state.source === 'ai') {
+            if (state.generating) {
+                setWorkflowStepStatus(2, 'processing', 'Processing');
+            } else if (state.providerFailed && state.source === 'ai') {
                 setWorkflowStepStatus(2, 'failed', 'Failed');
             } else if (hasScript) {
                 setWorkflowStepStatus(2, 'completed', 'Completed');
@@ -241,11 +246,13 @@
 
             if (el.reviewRegenerateBtn) {
                 var canRegen = hasConfiguredAi();
-                el.reviewRegenerateBtn.disabled = !canRegen;
+                el.reviewRegenerateBtn.disabled = !canRegen || state.generating || state.reloadRequired;
                 el.reviewRegenerateBtn.title = canRegen
                     ? 'Regenerate script using configured AI provider'
                     : 'Configure an active AI script provider and model first';
             }
+            if (el.actionBtn) el.actionBtn.disabled = state.generating || (state.source === 'ai' && state.reloadRequired);
+            if (el.fallbackRetryBtn) el.fallbackRetryBtn.disabled = state.generating || state.reloadRequired;
 
             if (el.reviewApprovalBadge) {
                 if (state.reapprovalRequired) {
@@ -328,7 +335,10 @@
         /* Campaign brief chips & cards */
         document.querySelectorAll('#autoIdeaChips [data-idea]').forEach(function (chip) {
             chip.addEventListener('click', function () {
-                if (el.campaignIdea) el.campaignIdea.value = chip.getAttribute('data-idea') || '';
+                if (el.campaignIdea) {
+                    el.campaignIdea.value = chip.getAttribute('data-idea') || '';
+                    el.campaignIdea.dispatchEvent(new Event('input'));
+                }
                 var g = chip.getAttribute('data-goal');
                 if (g) {
                     state.goal = g;
@@ -455,31 +465,36 @@
             var mScript = document.getElementById('scriptEditor');
 
             if (mName && (nameText || (ideaText && !mName.value.trim()))) {
-                mName.value = nameText || ideaText.slice(0, 80);
+                var nextName = nameText || Array.from(ideaText).slice(0, 80).join('');
+                if (mName.value !== nextName) {
+                    mName.value = nextName;
+                    mName.dispatchEvent(new Event('input'));
+                }
             }
-            if (mGoal && ideaText) mGoal.value = ideaText;
+            if (mGoal && el.campaignIdea && mGoal.value !== el.campaignIdea.value) {
+                mGoal.value = el.campaignIdea.value;
+                mGoal.dispatchEvent(new Event('input'));
+            }
             if (mObj) {
                 mObj.value = state.goal;
                 mObj.dispatchEvent(new Event('change'));
             }
-            if (mAud && el.audience && el.audience.value.trim()) {
-                mAud.value = el.audience.value.trim();
-            }
+            if (mAud && el.audience) mAud.value = el.audience.value.trim();
             if (mLang) mLang.value = state.lang;
-            if (mDur) {
+            if (mDur && mDur.value !== String(state.duration)) {
                 mDur.value = String(state.duration);
                 mDur.dispatchEvent(new Event('input'));
             }
-            if (mRatio) {
+            if (mRatio && mRatio.value !== state.ratio) {
                 mRatio.value = state.ratio;
                 mRatio.dispatchEvent(new Event('change'));
             }
-            if (mTone && el.tone && el.tone.value.trim()) mTone.value = el.tone.value.trim();
-            if (mCta && el.cta && el.cta.value.trim()) {
+            if (mTone && el.tone) mTone.value = el.tone.value.trim();
+            if (mCta && el.cta && mCta.value !== el.cta.value.trim()) {
                 mCta.value = el.cta.value.trim();
                 mCta.dispatchEvent(new Event('input'));
             }
-            if (mNotes && el.notes && el.notes.value.trim()) mNotes.value = el.notes.value.trim();
+            if (mNotes && el.notes) mNotes.value = el.notes.value.trim();
 
             if (mProv && el.aiProvider && el.aiProvider.value) {
                 mProv.value = el.aiProvider.value;
@@ -488,12 +503,11 @@
             if (mModel && el.aiModel && el.aiModel.value) {
                 mModel.value = el.aiModel.value;
             }
-            if (mTpl && el.aiTemplate && el.aiTemplate.value) {
+            if (mTpl && el.aiTemplate) {
                 mTpl.value = el.aiTemplate.value;
                 mTpl.dispatchEvent(new Event('change'));
             }
 
-            if (mName) mName.dispatchEvent(new Event('input'));
             if (includeReviewScript && mScript && el.reviewScriptEditor) {
                 var reviewTxt = el.reviewScriptEditor.value;
                 if (reviewTxt.trim()) {
@@ -524,9 +538,14 @@
 
         /* Main Action Button */
         function handlePrimaryAutoAction() {
+            if (state.generating || (state.source === 'ai' && state.reloadRequired)) return;
             showAlert(el.statusNotice, '', '');
             if (el.customDuration && el.customDuration.classList.contains('is-invalid')) {
                 el.customDuration.focus();
+                return;
+            }
+            if (!cfg.validateObjective(el.campaignIdea, state.source === 'ai')) {
+                el.campaignIdea.focus();
                 return;
             }
 
@@ -560,20 +579,15 @@
             }
 
             /* AI source */
-            if (!el.campaignIdea || !el.campaignIdea.value.trim()) {
-                showAlert(el.statusNotice, 'warning', 'Enter a Campaign Idea / Objective before generating an AI script.', 'Campaign Idea Required');
-                if (el.campaignIdea) el.campaignIdea.focus();
-                return;
-            }
             if (!hasConfiguredAi()) {
                 state.providerFailed = true;
                 if (el.fallbackTitle) el.fallbackTitle.textContent = 'No Active AI Script Provider Configured';
                 if (el.fallbackMessage) el.fallbackMessage.textContent = 'Your campaign brief is preserved. Configure a script provider in API Configuration, or switch to Use My Own Script or Use Saved Script.';
+                if (el.generationDiagnostics) el.generationDiagnostics.replaceChildren();
                 if (el.fallbackBox) el.fallbackBox.classList.remove('d-none');
                 syncWorkflowProgress();
                 return;
             }
-            if (el.fallbackBox) el.fallbackBox.classList.add('d-none');
             syncBriefToManualFields(false);
             if (cfg.triggerAiGenerate) {
                 cfg.triggerAiGenerate();
@@ -634,12 +648,21 @@
         if (el.reviewRegenerateBtn) {
             el.reviewRegenerateBtn.addEventListener('click', function () {
                 if (!hasConfiguredAi()) return;
+                if (!cfg.validateObjective(el.campaignIdea, true)) {
+                    el.campaignIdea.focus();
+                    return;
+                }
                 syncBriefToManualFields(false);
                 if (cfg.triggerAiGenerate) cfg.triggerAiGenerate();
             });
         }
 
         async function handleReviewSave(approve) {
+            if (state.generating) return;
+            if (!cfg.validateObjective(el.campaignIdea, false)) {
+                el.campaignIdea.focus();
+                return;
+            }
             var text = el.reviewScriptEditor ? el.reviewScriptEditor.value : '';
             if (approve && !text.trim()) {
                 showAlert(el.reviewActionStatus, 'warning', 'Enter or generate a script before approving.', 'Script Required');
@@ -681,6 +704,21 @@
         }
 
         /* Listen to AI generation outcomes from create.php */
+        document.addEventListener('studio:ai-script-started', function () {
+            state.generating = true;
+            state.providerFailed = false;
+            if (el.fallbackBox) el.fallbackBox.classList.add('d-none');
+            showAlert(el.statusNotice, 'loading', 'Generating the script and storyboard…');
+            syncReviewMetadata();
+        });
+
+        document.addEventListener('studio:ai-script-finished', function (event) {
+            state.generating = false;
+            state.reloadRequired = event.detail.reloadRequired;
+            showAlert(el.statusNotice, '', '');
+            syncReviewMetadata();
+        });
+
         document.addEventListener('studio:ai-script-generated', function (event) {
             var detail = event.detail || {};
             if (el.fallbackBox) el.fallbackBox.classList.add('d-none');
@@ -691,9 +729,13 @@
         document.addEventListener('studio:ai-script-failed', function (event) {
             var detail = event.detail || {};
             state.providerFailed = true;
-            if (el.fallbackTitle) el.fallbackTitle.textContent = 'AI Script Provider Unavailable';
+            if (el.fallbackTitle) el.fallbackTitle.textContent = detail.title || 'Script Generation Failed';
             if (el.fallbackMessage) {
                 el.fallbackMessage.textContent = (detail.error || 'The AI provider could not generate a script.') + ' Your campaign brief and any entered script have been preserved.';
+            }
+            if (el.generationDiagnostics) {
+                el.generationDiagnostics.replaceChildren();
+                cfg.showDiagnostics(el.generationDiagnostics, detail.diagnostic);
             }
             if (el.fallbackBox) {
                 el.fallbackBox.classList.remove('d-none');

@@ -29,6 +29,8 @@ function initStudioVoiceover(studio) {
     const count = input => Array.from(normalize(input)).length;
     const money = amount => '₹' + Number(amount).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 8});
     const activeVoice = () => choice && studio.choices.find(voice => String(voice.id) === choice.value);
+    const canGenerateVoiceover = () => studio.getVersion() && studio.isScriptApproved()
+        && normalize(text.value) === normalize(studio.scriptEditor.value);
     const audioUrl = id => panel.dataset.audioUrl + '?id=' + encodeURIComponent(id);
 
     function status(message, tone) {
@@ -162,6 +164,9 @@ function initStudioVoiceover(studio) {
         field('voiceCharacterCount').textContent = characters + (voice ? ' / ' + voice.max_chars : '') + ' characters';
         manualSave.disabled = busy || characters === 0;
         refreshButton.disabled = busy;
+        field('voiceSourceNote').textContent = canGenerateVoiceover()
+            ? 'Using approved script version #' + studio.getVersion() + '.'
+            : 'Review and approve your narration in Step 2 before generating a voiceover. Save any narration edits as a draft first.';
         if (!choice) return;
         const previewCount = voice ? count(voice.preview_sample) : 0;
         amountKnown = Boolean(voice && voice.price !== null);
@@ -171,15 +176,12 @@ function initStudioVoiceover(studio) {
         } else {
             field('voiceCost').textContent = voice ? 'Add character pricing in the Voice Library before generating.' : '';
         }
-        generate.disabled = busy || !amountKnown || characters === 0 || characters > voice.max_chars
-            || (source.value === 'saved' && !version);
+        generate.disabled = busy || !amountKnown || characters === 0 || characters > voice.max_chars || !canGenerateVoiceover();
         preview.disabled = busy || !amountKnown || previewCount === 0 || previewCount > voice.max_chars;
     }
 
     function updateSource() {
         field('savedVoiceScriptField').hidden = source.value !== 'saved';
-        field('voiceSourceNote').textContent = version ? 'Using saved script version #' + version + '. Voiceover edits are saved with the audio.'
-            : (source.value === 'saved' ? 'Choose a saved version and tap Load.' : '');
         manualSave.hidden = source.value === 'saved';
         updateEstimate();
     }
@@ -393,6 +395,7 @@ function initStudioVoiceover(studio) {
 
     async function generateAudio(kind) {
         if (busy || !activeVoice()) return;
+        if (kind === 'voiceover' && !canGenerateVoiceover()) return;
         for (const input of [speed, pitch, temperature, loudness, studio.duration]) {
             if (!input.parentElement.hidden && !input.checkValidity()) {
                 status('Review the speaking controls and choose a target duration from 15 to 90 seconds.', 'warning');
@@ -407,16 +410,13 @@ function initStudioVoiceover(studio) {
             const data = form('quote');
             data.set('kind', kind);
             data.set('voice_id', choice.value);
-            const sameScript = text.value.trim() === studio.scriptEditor.value.trim();
-            data.set('script_version_id', version || (sameScript ? studio.getVersion() : '') || '');
-            data.set('title', studio.campaignName.value);
+            if (kind === 'voiceover') data.set('script_version_id', studio.getVersion());
             data.set('duration', studio.duration.value);
             data.set('text', text.value);
             data.set('pace', speed.value);
             data.set('loudness', loudness.value);
             if (!pitch.parentElement.hidden) data.set('pitch', pitch.value);
             if (!temperature.parentElement.hidden) data.set('temperature', temperature.value);
-            if (!studio.getDraftId()) data.set('draft_content', JSON.stringify(studio.draftContent()));
             const quote = await request(data);
             const label = kind === 'preview' ? 'Preview' : 'Generate';
             if (!window.confirm(label + ' ' + quote.characters + ' characters with ' + voiceName
@@ -501,6 +501,7 @@ function initStudioVoiceover(studio) {
             updateEstimate();
         }
     });
+    document.addEventListener('studio:script-approval-changed', updateEstimate);
     text.addEventListener('input', updateEstimate);
     studio.duration.addEventListener('input', showDurationWarnings);
     refreshButton.addEventListener('click', async () => {

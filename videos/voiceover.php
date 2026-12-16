@@ -61,10 +61,6 @@ try {
         $versionId = $request['versionId'];
         $payload = $request['payload'];
         check_api_budget($db, (int) $provider['id'], (float) $request['cost'], $budget, $provider['daily_budget_inr']);
-        if ($request['draft'] !== null) {
-            $draftId = insert_script_draft($db, $adminId, $request['title'], 0);
-            $versionId = insert_script_version($db, $draftId, $request['draft']);
-        }
         $db->prepare('INSERT INTO api_usage_logs (provider_id,model_id,cost_inr) VALUES (?,NULL,?)')
             ->execute([$provider['id'], $request['cost']]);
         $usageId = (int) $db->lastInsertId();

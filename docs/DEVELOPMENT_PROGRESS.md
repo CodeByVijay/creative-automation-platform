@@ -1,5 +1,14 @@
 # Development Progress
 
+## v0.4.6 — Script generation and storyboard validation
+
+- Bumped `APP_VERSION` to `0.4.6` and verified all 15 CSS and JavaScript references resolve with `?v=0.4.6` in both root and subdirectory installations. The release retains the v0.4.5 rendering and recovery fixes. The existing schema supports the script, draft and usage changes, so v0.4.6 requires no database migration.
+- Verified over local HTTPS that both Studio modes and Render Queue emit the release asset URLs. The app stylesheet and core, Auto Create, voiceover and render scripts returned HTTP 200.
+- Reproduced the reported message with malformed JSON and valid JSON whose scene duration was a string. The previous decoder discarded the parse error and used the same message for both cases. The default brief prompt already asked for a JSON object with `script` and `scenes`. The prompt now states the full validation contract and sends a single duration and scene-count rule per request. Auto Create now clears the shared template field when the default prompt is selected.
+- Both workflows accept plain JSON, one matching Markdown fence and gateway text parts. They reject truncated completions, invalid JSON and storyboards that fail schema or exact-duration checks. Failures preserve the working script and saved versions. The response and app log carry diagnostic metadata and field names. HTTP-successful responses retain reported usage when Studio rejects the storyboard.
+- Added the 2,000-character objective counter and validation in both modes and at the draft endpoint. The existing JSON storage covers the limit. Added a server-side check for an approved version and matching narration on voiceover quotes and generation, with the same gate in the browser. Configuration and render versioning retain their existing locations.
+- Verification used PHP 8.3.36, disposable MySQL 8.4 with `caching_sha2_password`, isolated HTTPS Apache, and headless Chromium. The fixture checked 22 generation requests plus usage, version retention and voiceover approval. Chromium passed 18 responsive views across 320, 360, 375, 390, 430, 768, 1024, 1440 and 1920 px, then exercised generation, retry, review, approval, and re-approval after editing narration. PHP lint passed for 70 files. Apache denied direct access to protected configuration, storage, SQL, documentation and integration paths. The production payload and provider response remain unverified.
+
 ## Phase 4.1.5 — FFmpeg 7.1 Crossfade Filter Order, Precision & Admin Recovery (v0.4.5)
 
 - **FFmpeg 7.1 Reproduction & Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:

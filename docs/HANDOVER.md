@@ -1,8 +1,16 @@
 # Agent Handover
 
+## v0.4.6 — Script generation and storyboard validation
+
+- `APP_VERSION` is `0.4.6`. The shared `asset_url()` helper adds `?v=0.4.6` to local CSS and JavaScript URLs, including Auto Create and voiceover. This release carries forward the v0.4.5 FFmpeg crossfade, diagnostic precision and **Recover & Retry** fixes.
+- AI Auto Create and Manual Studio submit the same authenticated, one-use generation request to `videos/generate_script.php`. It builds the system prompt and JSON brief from the selected model, optional active template, branding and selected catalog products. A successful result populates the working script and storyboard for review. **Approve** saves a script version. Paid narration requires that version and matching narration. A provider voice preview uses its configured sample independently.
+- The former generic storyboard error came from `read_generated_storyboard()` after transport and finish-reason checks. Invalid JSON and schema violations reproduced the same message. The exact production response and failed field were unavailable for inspection. The default prompt already required JSON. It now specifies exact keys, text and scene limits, and the exact duration. Scene revisions previously combined the full-campaign constraints with the one-scene constraints, and clearing the Auto Create template selection could leave the previous template in the request. Both request defects are fixed.
+- Generation errors expose bounded, server-supplied diagnostics under **Technical details**. Look for the operation, failure stage, provider HTTP status, screened request ID, recognized finish reason, reported token counts and field errors. The PHP error log receives the same diagnostic fields. Prompt text, briefs, raw provider bodies and credentials are excluded. The usage entry is reconciled before validating the storyboard. Reported input and output usage are measured, missing values leave an estimate, and unreadable transport responses retain an uncertain reservation.
+- Campaign Idea / Objective accepts 2,000 Unicode code points, including line breaks, in both workflows and draft saving. The objective is stored in `script_versions.content` as JSON, and usage reconciliation uses the existing usage columns. No database migration is required for v0.4.6. Verification used a disposable Studio database and a local HTTPS provider fixture. Production provider behavior remains unverified.
+
 ## Phase 4.1.5 — FFmpeg 7.1 Crossfade Filter Order, Precision & Admin Recovery (v0.4.5)
 
-- **Version**: `APP_VERSION` is `0.4.5` (`?v=0.4.5` cache-busting). No SQL migration is required.
+- This release used `APP_VERSION` `0.4.5` for asset cache-busting and required no SQL migration.
 - **Root Cause & Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:
   - Reproduced the exact production failure (`[Parsed_xfade_13] The inputs needs to be a constant frame rate; current rate of 1/0 is invalid`, exit `234`) using an isolated FFmpeg 7.1 (`n7.1.5-12-g1fdbca85aa`) static build. In FFmpeg 7.1, `setpts=PTS-STARTPTS` resets `frame_rate` to `1/0`, so placing `fps=$fps` before `setpts` wiped out the constant frame rate before `xfade`.
   - Placed `fps={$fps}` **after** `setpts=PTS-STARTPTS` on both `[incoming]` and `[outgoing]` (with `setpts=PTS-STARTPTS` before `trim=end_frame=1,tpad=...` on `[1:v]`), and added `'-r', (string) $settings['render_fps']` to `render_video_encode()` so base and scene MP4s retain exact `25/1` CFR and duration without dropping frames.

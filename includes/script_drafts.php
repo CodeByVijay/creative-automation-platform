@@ -1,6 +1,18 @@
 <?php
 require_once __DIR__ . '/settings.php';
 
+const CAMPAIGN_OBJECTIVE_LIMIT = 2000;
+
+function campaign_objective(string $value): string
+{
+    $value = str_replace(["\r\n", "\r"], "\n", $value);
+    if (!mb_check_encoding($value, 'UTF-8') || mb_strlen($value, 'UTF-8') > CAMPAIGN_OBJECTIVE_LIMIT
+        || strpos($value, "\0") !== false) {
+        throw new InvalidArgumentException('Campaign Idea / Objective must contain at most ' . CAMPAIGN_OBJECTIVE_LIMIT . ' characters.');
+    }
+    return $value;
+}
+
 function insert_script_draft(PDO $db, int $adminId, string $title, int $approved): int
 {
     $db->prepare('INSERT INTO script_drafts (admin_id,title,approved) VALUES (?,?,?)')

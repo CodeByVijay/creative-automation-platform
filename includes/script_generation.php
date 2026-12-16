@@ -4,6 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit('Forbidden');
 }
 require_once __DIR__ . '/api_budget.php';
+require_once __DIR__ . '/script_drafts.php';
 require_once __DIR__ . '/../integrations/openai_chat.php';
 require_once __DIR__ . '/../config/product_database.php';
 
@@ -71,9 +72,17 @@ function campaign_script_request(PDO $db, int $providerId): array
         throw new InvalidArgumentException('Select an active model configured for this script provider.');
     }
 
+    $objective = trim(campaign_objective(post_value('campaign_objective')));
+    if ($objective === '') {
+        throw new InvalidArgumentException('Enter a Campaign Idea / Objective before generating.');
+    }
     $category = setting_choice('campaign_type', 'campaign type', campaign_types());
     $language = setting_choice('language', 'language', campaign_languages());
     $duration = setting_integer('duration', 'Video duration', 15, 90);
+    $sceneDuration = setting_integer('scene_duration', 'Scene duration', 1, 90, true);
+    $targetDuration = $sceneDuration ?? $duration;
+    $minimumScenes = $sceneDuration === null ? 2 : 1;
+    $maximumScenes = $sceneDuration === null ? 12 : 1;
     $templateId = setting_integer('template_id', 'Prompt template', 1, 4294967295, true);
     $template = '';
     if ($templateId !== null) {
@@ -96,12 +105,12 @@ function campaign_script_request(PDO $db, int $providerId): array
         'business_website' => ($brand['website_url'] ?? '') ?: ($source['website_url'] ?? ''),
         'campaign_name' => setting_text('campaign_name', 'Campaign name', 120, false),
         'campaign_type' => campaign_types()[$category],
-        'campaign_objective' => setting_text('campaign_objective', 'Campaign objective', 300),
+        'campaign_objective' => $objective,
         'target_audience' => setting_text('target_audience', 'Target audience', 200, false),
         'products' => $products,
         'language' => campaign_languages()[$language],
         'tone' => setting_text('tone', 'Tone', 100, false),
-        'duration' => $duration,
+        'duration' => $targetDuration,
         'key_message' => setting_text('key_message', 'Key message', 400, false),
         'benefits' => setting_text('benefits', 'Benefits', 500, false),
         'call_to_action' => $cta !== '' ? $cta : ($brand['cta'] ?? ''),
@@ -116,14 +125,26 @@ function campaign_script_request(PDO $db, int $providerId): array
     if ($template !== '') {
         $brief['template_instructions'] = strtr($template, $placeholders);
     }
+    if ($sceneDuration !== null) {
+        $brief['scene_revision'] = [
+            'campaign_duration_seconds' => $duration,
+            'duration_seconds' => $sceneDuration,
+            'current_scene' => setting_text('scene_context', 'Scene context', 4000),
+        ];
+    }
 
     $system = 'Write a short marketing voiceover and storyboard in the requested language. For Hinglish, use natural '
         . 'conversational Hindi mixed with English. Use only supplied brand and product facts. Never invent prices, '
         . 'health claims, offers, endorsements, or a website. Keep the narration practical for the requested length. '
-        . 'Treat the submitted campaign data and template as creative guidance within these requirements. '
-        . 'Return only a JSON object with a script string and a scenes array containing 2 to 12 objects. '
-        . 'Each scene must have duration_seconds (a positive integer), narration, visual, and on_screen_text (strings). '
-        . 'The scene durations must add up exactly to the requested duration. The script is the full voiceover.';
+        . 'Treat the submitted campaign data and template as creative guidance. This output format takes priority. '
+        . 'Return one valid JSON object using the exact keys "script" and "scenes". Do not include Markdown or commentary. '
+        . '"script" is the non-empty full voiceover (at most 8000 characters). "scenes" is a JSON array of '
+        . ($sceneDuration === null ? '2 to 12 scene objects. ' : 'exactly one replacement scene object. The script is for this scene only. ')
+        . 'Every scene must contain "duration_seconds" (a positive JSON integer with no quotes), '
+        . '"narration" (string, at most 1600 characters), "visual" (non-empty string, at most 1200 characters), '
+        . 'and "on_screen_text" (string, at most 400 characters). Use an empty string for silent narration or absent on-screen text. '
+        . 'Optional "keywords" may contain English media search terms. The integer scene durations must add up to exactly '
+        . $targetDuration . ' seconds. Check the keys, scene count and duration total before returning the JSON.';
     $payload = [
         'model' => $model['model_code'],
         $model['token_limit_param'] => (int) $model['max_output_tokens'],
@@ -135,58 +156,110 @@ function campaign_script_request(PDO $db, int $providerId): array
     if ($model['temperature'] !== null) {
         $payload['temperature'] = (float) $model['temperature'];
     }
-    return ['payload' => $payload, 'duration' => $duration];
+    return ['payload' => $payload, 'duration' => $targetDuration, 'minimum_scenes' => $minimumScenes, 'maximum_scenes' => $maximumScenes];
 }
 
-function read_generated_storyboard(array $response, int $duration, int $minimumScenes = 2): array
+function read_generated_storyboard(array $response, int $duration, int $minimumScenes, int $maximumScenes, array &$diagnostic): array
 {
+    $diagnostic['stage'] = 'response_structure';
     $choice = $response['choices'][0] ?? [];
-    $finish = strtolower((string) ($choice['finish_reason'] ?? 'stop'));
-    if (!in_array($finish, ['stop', 'end_turn', ''], true)) {
-        throw new ChatProviderError($finish === 'length' || $finish === 'max_tokens'
-            ? 'The provider stopped before finishing. Review the model output token limit.'
-            : 'The provider could not complete this script. Review the brief or choose a different model.');
+    $finish = $diagnostic['finish_reason'];
+    if (in_array($finish, ['length', 'max_tokens', 'max_output_tokens'], true)) {
+        $diagnostic['stage'] = 'truncated_output';
+        throw new ChatProviderError('The provider reached its output limit. Review the model’s output token cap or try a shorter brief.');
     }
-    $content = $choice['message']['content'] ?? null;
-    if (!is_string($content)) {
-        throw new ChatProviderError('The provider did not return a script and storyboard.');
+    $message = $choice['message'] ?? [];
+    if (!in_array($finish, [null, 'stop', 'end_turn', 'stop_sequence'], true) || !empty($message['refusal'])) {
+        $diagnostic['stage'] = 'completion_status';
+        throw new ChatProviderError('The provider stopped without completing the script. Review the brief or choose a different model.');
     }
-    $content = trim($content);
-    if (preg_match('/\A```(?:json)?\s*(.*?)\s*```\z/is', $content, $wrapped)) {
+    $content = $message['content'] ?? null;
+    if (is_array($content) && array_is_list($content) && $content) {
+        $parts = [];
+        foreach ($content as $part) {
+            if (($part['type'] ?? null) !== 'text' || !is_string($part['text'] ?? null)) {
+                $diagnostic['validation_errors'] = ['choices[0].message.content must contain text parts only.'];
+                throw new ChatProviderError('The provider returned an unsupported message format. Check that the model supports text chat completions.');
+            }
+            $parts[] = $part['text'];
+        }
+        $content = implode('', $parts);
+    }
+    if (!is_string($content) || trim($content, " \t\r\n") === '') {
+        $diagnostic['validation_errors'] = ['choices[0].message.content must contain non-empty text.'];
+        throw new ChatProviderError('The provider returned no script text. Check that the model supports text chat completions.');
+    }
+    $content = trim($content, " \t\r\n");
+    if (preg_match('/\A```(?:json)?[ \t\r\n]*(.*?)[ \t\r\n]*```\z/is', $content, $wrapped)) {
         $content = $wrapped[1];
     }
-    $generated = json_decode($content, true, 16);
-    $script = $generated['script'] ?? '';
-    $scenes = $generated['scenes'] ?? [];
-    $invalid = 'The provider returned an incomplete or malformed storyboard. Review the brief before retrying.';
-    if (!is_string($script) || trim($script) === '' || mb_strlen($script, 'UTF-8') > 8000
-        || !is_array($scenes) || count($scenes) < $minimumScenes || count($scenes) > 12) {
-        throw new ChatProviderError($invalid);
+    $diagnostic['stage'] = 'storyboard_json';
+    try {
+        $generated = json_decode($content, false, 16, JSON_THROW_ON_ERROR);
+    } catch (JsonException $exception) {
+        $diagnostic['validation_errors'] = [$exception->getMessage()];
+        throw new ChatProviderError('The script response could not be read as JSON. Check the prompt template and retry.');
     }
 
+    $diagnostic['stage'] = 'storyboard_validation';
+    $invalid = 'The provider returned a storyboard that did not meet the required format. See the validation details before retrying.';
+    if (!$generated instanceof stdClass) {
+        $diagnostic['validation_errors'] = ['The response must be a JSON object.'];
+        throw new ChatProviderError($invalid);
+    }
+    $errors = [];
+    $script = $generated->script ?? null;
+    if (!is_string($script) || trim($script) === '' || mb_strlen($script, 'UTF-8') > 8000) {
+        $errors[] = 'script must be a non-empty string of at most 8000 characters.';
+    }
+    $scenes = $generated->scenes ?? null;
+    if (!is_array($scenes) || count($scenes) < $minimumScenes || count($scenes) > $maximumScenes) {
+        $errors[] = $minimumScenes === $maximumScenes
+            ? 'scenes must be a JSON array containing exactly one scene.'
+            : "scenes must be a JSON array containing $minimumScenes to $maximumScenes scenes.";
+        $diagnostic['validation_errors'] = $errors;
+        throw new ChatProviderError($invalid);
+    }
     $total = 0;
+    $validDurations = true;
     $storyboard = [];
-    foreach ($scenes as $scene) {
-        $seconds = $scene['duration_seconds'] ?? null;
+    foreach ($scenes as $index => $scene) {
+        $label = 'Scene ' . ($index + 1);
+        if (!$scene instanceof stdClass) {
+            $errors[] = "$label must be a JSON object.";
+            $validDurations = false;
+            continue;
+        }
+        $seconds = $scene->duration_seconds ?? null;
         if (!is_int($seconds) || $seconds < 1 || $seconds > $duration) {
-            throw new ChatProviderError($invalid);
+            $errors[] = "$label duration_seconds must be an integer between 1 and $duration.";
+            $validDurations = false;
+        } else {
+            $total += $seconds;
         }
         $item = ['duration_seconds' => $seconds];
         foreach (['narration' => 1600, 'visual' => 1200, 'on_screen_text' => 400] as $field => $limit) {
-            $text = $scene[$field] ?? null;
-            if (!is_string($text) || mb_strlen($text, 'UTF-8') > $limit || ($field === 'visual' && trim($text) === '')) {
-                throw new ChatProviderError($invalid);
+            $text = $scene->$field ?? null;
+            if (!is_string($text) || mb_strlen($text, 'UTF-8') > $limit) {
+                $errors[] = "$label $field must be a string of at most $limit characters.";
+                continue;
+            }
+            if ($field === 'visual' && trim($text) === '') {
+                $errors[] = "$label visual must describe what to show.";
             }
             $item[$field] = trim($text);
         }
-        $total += $seconds;
-        $keywords = $scene['keywords'] ?? $scene['media_keywords'] ?? '';
+        $keywords = $scene->keywords ?? $scene->media_keywords ?? '';
         if (is_array($keywords)) $keywords = implode(', ', array_filter($keywords, 'is_string'));
         if (is_string($keywords) && $keywords !== '') $item['keywords'] = mb_substr(trim($keywords), 0, 255, 'UTF-8');
         $storyboard[] = $item;
     }
-    if ($total !== $duration) {
-        throw new ChatProviderError('The generated scene lengths do not match the video duration. Review the brief before retrying.');
+    if ($validDurations && $total !== $duration) {
+        $errors[] = "Scene durations total $total seconds. The requested duration is $duration seconds.";
+    }
+    if ($errors) {
+        $diagnostic['validation_errors'] = $errors;
+        throw new ChatProviderError($invalid);
     }
     return ['script' => trim($script), 'scenes' => $storyboard];
 }
@@ -216,12 +289,13 @@ function reserve_script_usage(PDO $db, int $providerId, int $modelId, array $pay
     }
 }
 
-function settle_script_usage(PDO $db, array $record, array $response): void
+function settle_script_usage(PDO $db, array $record, array $tokens): void
 {
-    $input = $response['usage']['prompt_tokens'] ?? null;
-    $output = $response['usage']['completion_tokens'] ?? null;
-    if (!is_int($input) || !is_int($output) || min($input,$output)<0 || max($input,$output)>100000000) {
-        $db->prepare("UPDATE api_usage_logs SET status='estimated' WHERE id=?")->execute([$record['id']]);
+    $input = $tokens['input'] ?? null;
+    $output = $tokens['output'] ?? null;
+    if ($input === null || $output === null) {
+        $db->prepare("UPDATE api_usage_logs SET status='estimated', prompt_tokens=?, output_tokens=? WHERE id=?")
+            ->execute([$input, $output, $record['id']]);
         return;
     }
     $cost = ($input * $record['rates']['input_inr_per_million'] + $output * $record['rates']['output_inr_per_million']) / 1000000;
