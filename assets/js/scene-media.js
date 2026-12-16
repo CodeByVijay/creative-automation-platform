@@ -237,6 +237,77 @@ function initSceneMedia(studio) {
         const audio = Number(voice?.duration_seconds || 0);
         field('mediaTimeline').textContent = 'Timeline ' + start.toFixed(2) + ' s · Video target ' + target()
             + ' s' + (audio ? ' · Selected voiceover ' + audio.toFixed(2) + ' s' : ' · Choose a voiceover in Step 3 when ready.');
+        const voiceTrackLabel = field('timelineVoiceTrackLabel');
+        if (voiceTrackLabel) {
+            voiceTrackLabel.textContent = voice && voice.voice_name
+                ? voice.voice_name + ' · ' + Number(voice.duration_seconds || 0).toFixed(2) + ' s'
+                : 'Select a voiceover in Step 3';
+        }
+        const timelineTrack = field('visualTimelineTrack');
+        if (timelineTrack) {
+            timelineTrack.replaceChildren();
+            if (!scenes.length) {
+                const empty = document.createElement('div');
+                empty.className = 'small text-muted p-2';
+                empty.textContent = 'Add a scene or load your Step 2 storyboard to build the timeline.';
+                timelineTrack.append(empty);
+            } else {
+                let clipStart = 0;
+                scenes.forEach((scene, index) => {
+                    const dur = Number(scene.duration) || 0;
+                    const clip = document.createElement('button');
+                    clip.type = 'button';
+                    clip.className = 'co-timeline-clip'
+                        + (!scene.media_id ? ' is-missing' : (Number(scene.approved) ? ' is-approved' : ''));
+                    clip.style.flexGrow = String(Math.max(1, Math.round(dur)));
+                    clip.setAttribute('role', 'listitem');
+                    const thumb = document.createElement('div');
+                    thumb.className = 'co-timeline-thumb';
+                    if (scene.media_id) {
+                        const el = scene.kind === 'video' ? document.createElement('video') : document.createElement('img');
+                        el.src = fileUrl(scene.media_id);
+                        if (scene.kind === 'video') { el.muted = true; el.preload = 'metadata'; }
+                        else { el.alt = scene.title || ('Scene ' + (index + 1)); el.loading = 'lazy'; }
+                        thumb.append(el);
+                    } else {
+                        thumb.innerHTML = '<i class="bi bi-image"></i>';
+                    }
+                    const metaRow = document.createElement('div');
+                    metaRow.className = 'd-flex align-items-center justify-content-between gap-1';
+                    const num = document.createElement('span');
+                    num.className = 'fw-bold';
+                    num.style.fontSize = '0.72rem';
+                    num.textContent = 'S' + (index + 1);
+                    const durSpan = document.createElement('span');
+                    durSpan.className = 'text-muted';
+                    durSpan.style.fontSize = '0.68rem';
+                    durSpan.textContent = dur.toFixed(1) + 's';
+                    metaRow.append(num, durSpan);
+                    const sub = document.createElement('div');
+                    sub.className = 'text-truncate text-muted';
+                    sub.style.fontSize = '0.68rem';
+                    sub.textContent = displayTime(clipStart) + ' · ' + (!scene.media_id ? 'Missing' : (Number(scene.approved) ? 'Approved' : 'Unapproved'));
+                    clip.append(thumb, metaRow, sub);
+                    clip.addEventListener('click', () => {
+                        timelineTrack.querySelectorAll('.co-timeline-clip').forEach(c => c.classList.remove('is-active'));
+                        clip.classList.add('is-active');
+                        const targetCard = list.children[index];
+                        if (targetCard) targetCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        const previewSelect = document.getElementById('previewSceneSelect');
+                        if (previewSelect) {
+                            previewSelect.value = String(index);
+                            previewSelect.dispatchEvent(new Event('change'));
+                        }
+                    });
+                    timelineTrack.append(clip);
+                    clipStart += dur;
+                });
+            }
+        }
+        const approveAllBtn = field('approveAllAssignedBtn');
+        if (approveAllBtn) {
+            approveAllBtn.disabled = saving || copying || !scenes.some(s => s.media_id && !Number(s.approved));
+        }
         const alerts = [];
         if (scenes.length && (Math.abs(start - target()) > 0.25 || (audio && Math.abs(start - audio) > 0.25))) {
             alerts.push('Review the scene durations against the target and selected audio. Scene timing is an estimate.');
@@ -302,6 +373,10 @@ function initSceneMedia(studio) {
                 productOptions.append(label);
             });
             const media = card.querySelector('[data-selected-media]');
+            const relSummary = card.querySelector('[data-related-summary]');
+            if (relSummary) {
+                relSummary.textContent = scene.products.length ? scene.products.length + ' linked product(s)' : '';
+            }
             if (hasMedia) {
                 const title = document.createElement('p');
                 title.className = 'small fw-semibold mb-1 text-break';
@@ -312,8 +387,8 @@ function initSceneMedia(studio) {
                 wrapper.append(previewElement(scene.kind, fileUrl(scene.media_id), scene.title));
                 media.append(title, wrapper);
             } else {
-                media.className = 'mb-2 small text-muted';
-                media.textContent = 'No media selected';
+                media.className = 'p-3 rounded-3 border border-dashed bg-light text-center small text-muted';
+                media.innerHTML = '<i class="bi bi-image d-block fs-4 mb-1 opacity-50"></i>No media selected yet. Click <strong>Find Media</strong> to choose.';
             }
             const suggested = suggestions.get(scene.scene_key);
             const message = card.querySelector('[data-scene-status]');
@@ -752,6 +827,22 @@ function initSceneMedia(studio) {
     });
     saveButton.addEventListener('click', savePlan);
     batchButton.addEventListener('click', findAll);
+    const approveAllBtn = field('approveAllAssignedBtn');
+    if (approveAllBtn) {
+        approveAllBtn.addEventListener('click', () => {
+            let count = 0;
+            scenes.forEach(s => {
+                if (s.media_id && !Number(s.approved)) {
+                    s.approved = true;
+                    count++;
+                }
+            });
+            if (count > 0) {
+                renderScenes();
+                notice('Marked ' + count + ' assigned scene(s) as approved. Save the media plan to persist.', 'success');
+            }
+        });
+    }
     studio.duration.addEventListener('input', syncTimeline);
     studio.aspect.addEventListener('change', syncTimeline);
     document.addEventListener('studio:script-saved', syncTimeline);

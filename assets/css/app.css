@@ -1244,3 +1244,530 @@ body {
 .co-media-scene .form-check { min-height: 44px; display: flex; gap: .5rem; align-items: center; }
 .co-media-panel button, .co-media-picker button { min-width: 44px; }
 .co-media-picker .btn-close { width: 44px; height: 44px; padding: 0; box-sizing: border-box; }
+
+/* ==========================================================================
+   Creative Studio Workspace Components (v0.3)
+   ========================================================================== */
+
+/* Compact Studio Topbar & Hero */
+.co-hero-banner {
+    background: linear-gradient(125deg, #0F172A 0%, #1E293B 55%, #1E3A8A 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: var(--co-shadow-sm);
+}
+
+.co-hero-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #E2E8F0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+/* Visual Mode & Choice Cards */
+.co-mode-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.85rem;
+}
+
+@media (min-width: 768px) {
+    .co-mode-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.co-mode-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 1.1rem 1.15rem;
+    border: 1.5px solid var(--co-border);
+    border-radius: var(--co-radius-md);
+    background-color: var(--co-surface);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--co-transition), box-shadow var(--co-transition), background-color var(--co-transition);
+}
+
+.co-mode-card:hover {
+    border-color: var(--co-border-strong);
+    box-shadow: var(--co-shadow-sm);
+}
+
+.co-mode-card.is-selected {
+    border-color: var(--co-indigo);
+    background-color: #FAFBFF;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+}
+
+.co-mode-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+}
+
+/* Visual Goal & Aspect Ratio Cards */
+.co-goal-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+}
+
+@media (min-width: 576px) {
+    .co-goal-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 992px) {
+    .co-goal-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.co-choice-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    min-height: 44px;
+    padding: 0.65rem 0.75rem;
+    border: 1.5px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background-color: var(--co-surface);
+    color: var(--co-text);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--co-transition), background-color var(--co-transition), box-shadow var(--co-transition);
+}
+
+.co-choice-card:hover {
+    border-color: var(--co-border-strong);
+    background-color: var(--co-bg);
+}
+
+.co-choice-card.is-selected {
+    border-color: var(--co-indigo);
+    background-color: var(--co-indigo-soft);
+    color: var(--co-primary);
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.1);
+}
+
+.co-ratio-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+}
+
+@media (max-width: 420px) {
+    .co-ratio-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.co-ratio-box {
+    border: 1.5px solid currentColor;
+    border-radius: 3px;
+    opacity: 0.8;
+    flex-shrink: 0;
+}
+
+/* Chips & Product Picker */
+.co-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.co-chip-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 36px;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--co-border-strong);
+    background-color: var(--co-surface);
+    color: var(--co-text-secondary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--co-transition);
+}
+
+.co-chip-btn:hover {
+    border-color: var(--co-indigo);
+    color: var(--co-indigo);
+    background-color: var(--co-indigo-soft);
+}
+
+.co-chip-btn.is-active {
+    border-color: var(--co-indigo);
+    background-color: var(--co-indigo);
+    color: #FFFFFF;
+}
+
+.co-product-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 40px;
+    padding: 0.25rem 0.5rem 0.25rem 0.35rem;
+    border-radius: var(--co-radius-sm);
+    border: 1px solid #C7D2FE;
+    background-color: var(--co-indigo-soft);
+    color: var(--co-primary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    max-width: 100%;
+}
+
+.co-product-chip img {
+    width: 28px;
+    height: 28px;
+    object-fit: cover;
+    border-radius: 5px;
+    background: #FFFFFF;
+    flex-shrink: 0;
+}
+
+.co-product-chip-remove {
+    border: 0;
+    background: transparent;
+    color: var(--co-indigo);
+    padding: 0.2rem;
+    min-width: 28px;
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.co-product-chip-remove:hover {
+    background-color: rgba(79, 70, 229, 0.14);
+    color: var(--co-danger);
+}
+
+.co-product-picker-dropdown {
+    max-height: 240px;
+    overflow-y: auto;
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background: var(--co-surface);
+}
+
+.co-product-pick-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    width: 100%;
+    min-height: 48px;
+    padding: 0.45rem 0.7rem;
+    border: 0;
+    border-bottom: 1px solid var(--co-border);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--co-transition);
+}
+
+.co-product-pick-row:last-child {
+    border-bottom: 0;
+}
+
+.co-product-pick-row:hover {
+    background-color: var(--co-bg);
+}
+
+.co-product-pick-row.is-selected {
+    background-color: var(--co-indigo-soft);
+}
+
+.co-product-pick-thumb {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    object-fit: contain;
+    background: var(--co-surface-subtle);
+    border: 1px solid var(--co-border);
+    flex-shrink: 0;
+}
+
+/* Compact Visual Storyboard Cards (Step 2) */
+.co-scene-card {
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-md);
+    background: var(--co-surface);
+    padding: 0.85rem;
+    transition: border-color var(--co-transition), box-shadow var(--co-transition);
+}
+
+.co-scene-card:hover {
+    border-color: var(--co-border-strong);
+    box-shadow: var(--co-shadow-xs);
+}
+
+.co-scene-thumb-slot {
+    width: 72px;
+    height: 96px;
+    border-radius: var(--co-radius-sm);
+    background: var(--co-surface-subtle);
+    border: 1px dashed var(--co-border-strong);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--co-text-muted);
+    font-size: 0.68rem;
+    text-align: center;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.co-scene-thumb-slot img,
+.co-scene-thumb-slot video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Visual Voice Cards (Step 3) */
+.co-voice-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 2px;
+}
+
+@media (min-width: 576px) {
+    .co-voice-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1200px) {
+    .co-voice-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.co-voice-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.7rem 0.8rem;
+    border: 1.5px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background: var(--co-surface);
+    text-align: left;
+    cursor: pointer;
+    min-height: 44px;
+    transition: border-color var(--co-transition), background-color var(--co-transition);
+}
+
+.co-voice-card:hover {
+    border-color: var(--co-border-strong);
+    background: var(--co-bg);
+}
+
+.co-voice-card.is-selected {
+    border-color: var(--co-indigo);
+    background: var(--co-indigo-soft);
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+}
+
+/* Horizontal Visual Timeline Strip (Step 4) */
+.co-timeline-shell {
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-md);
+    background: var(--co-bg);
+    padding: 0.75rem;
+}
+
+.co-timeline-track {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding-bottom: 0.35rem;
+    scrollbar-width: thin;
+}
+
+.co-timeline-clip {
+    min-width: 112px;
+    flex: 1 0 112px;
+    max-width: 220px;
+    border: 1.5px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background: var(--co-surface);
+    padding: 0.4rem;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color var(--co-transition), transform var(--co-transition), box-shadow var(--co-transition);
+}
+
+.co-timeline-clip:hover {
+    border-color: var(--co-indigo);
+}
+
+.co-timeline-clip.is-active {
+    border-color: var(--co-indigo);
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.16);
+}
+
+.co-timeline-clip.is-missing {
+    border-color: var(--co-warning);
+}
+
+.co-timeline-clip.is-approved {
+    border-color: var(--co-success);
+}
+
+.co-timeline-thumb {
+    width: 100%;
+    height: 54px;
+    border-radius: 5px;
+    background: var(--co-surface-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    margin-bottom: 0.35rem;
+    color: var(--co-text-muted);
+    font-size: 0.75rem;
+}
+
+.co-timeline-thumb img,
+.co-timeline-thumb video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Visual Subtitle & Transition Cards (Step 5) */
+.co-style-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+}
+
+@media (min-width: 576px) {
+    .co-style-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.co-subtitle-sample {
+    width: 100%;
+    padding: 0.35rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    text-align: center;
+    color: #FFFFFF;
+    background: rgba(11, 17, 32, 0.78);
+    font-weight: 700;
+}
+
+.co-subtitle-sample.style-pill_highlight {
+    background: var(--co-indigo);
+    border-radius: 999px;
+}
+
+.co-subtitle-sample.style-minimal {
+    background: rgba(11, 17, 32, 0.48);
+    font-weight: 500;
+}
+
+.co-subtitle-sample.style-none {
+    background: var(--co-surface-subtle);
+    color: var(--co-text-muted);
+    font-weight: 500;
+    border: 1px dashed var(--co-border-strong);
+}
+
+/* AI Pipeline Stepper Preview */
+.co-pipeline-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+}
+
+.co-pipeline-node {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    background: var(--co-surface-subtle);
+    color: var(--co-text-secondary);
+    border: 1px solid var(--co-border);
+}
+
+/* Dashboard Project Cards */
+.co-project-card {
+    display: flex;
+    gap: 0.85rem;
+    padding: 0.8rem;
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background: var(--co-surface);
+    transition: border-color var(--co-transition), box-shadow var(--co-transition);
+}
+
+.co-project-card:hover {
+    border-color: var(--co-border-strong);
+    box-shadow: var(--co-shadow-xs);
+}
+
+.co-project-thumb {
+    width: 64px;
+    height: 88px;
+    border-radius: 7px;
+    background: var(--co-surface-subtle);
+    border: 1px solid var(--co-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    color: var(--co-text-muted);
+}
+
+.co-project-thumb img,
+.co-project-thumb video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Checklist Row */
+.co-checklist-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.75rem;
+    border-bottom: 1px solid var(--co-border);
+}
+
+.co-checklist-item:last-child {
+    border-bottom: 0;
+}

@@ -63,6 +63,59 @@ function initStudioVoiceover(studio) {
         updateVoices(voice);
     }
 
+    function renderVoiceCards(matching) {
+        const grid = field('voiceCardGrid');
+        if (!grid) return;
+        grid.replaceChildren();
+        if (!matching.length) {
+            const empty = document.createElement('div');
+            empty.className = 'small text-muted p-2 border rounded-3 bg-light';
+            empty.textContent = 'No voices match the current language or gender filter.';
+            grid.append(empty);
+            return;
+        }
+        matching.forEach(voice => {
+            const isSelected = String(voice.id) === String(choice.value);
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'co-voice-card' + (isSelected ? ' is-selected' : '');
+            card.setAttribute('role', 'radio');
+            card.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+            const top = document.createElement('div');
+            top.className = 'd-flex align-items-center justify-content-between gap-2 w-100';
+            const name = document.createElement('span');
+            name.className = 'fw-semibold small text-truncate';
+            name.textContent = voice.name;
+            const icon = document.createElement('i');
+            icon.className = isSelected ? 'bi bi-check-circle-fill text-primary flex-shrink-0' : 'bi bi-mic text-muted flex-shrink-0';
+            top.append(name, icon);
+
+            const meta = document.createElement('div');
+            meta.className = 'd-flex flex-wrap gap-1 align-items-center';
+            const langBadge = document.createElement('span');
+            langBadge.className = 'co-badge co-badge-neutral';
+            langBadge.textContent = studio.languages[voice.language] || voice.language;
+            const genderBadge = document.createElement('span');
+            genderBadge.className = 'co-badge co-badge-indigo text-capitalize';
+            genderBadge.textContent = voice.gender || 'neutral';
+            meta.append(langBadge, genderBadge);
+            if (voice.price !== null) {
+                const priceSpan = document.createElement('span');
+                priceSpan.className = 'text-muted ms-auto';
+                priceSpan.style.fontSize = '0.7rem';
+                priceSpan.textContent = money(voice.price) + '/1K';
+                meta.append(priceSpan);
+            }
+            card.append(top, meta);
+            card.addEventListener('click', () => {
+                choice.value = String(voice.id);
+                renderVoiceCards(matching);
+                updateControls();
+            });
+            grid.append(card);
+        });
+    }
+
     function updateVoices(target) {
         const available = studio.choices.filter(voice => String(voice.provider_id) === provider.value);
         setOptions(model, available.map(voice => [voice.model_code, voice.model_code]));
@@ -73,7 +126,9 @@ function initStudioVoiceover(studio) {
         const matching = byModel.filter(voice => voice.language === language.value && (!gender.value || voice.gender === gender.value));
         setOptions(choice, matching.map(voice => [voice.id, voice.name]), matching.length ? '' : 'No matching voices');
         if (target) choice.value = target.id;
-        if (window.jQuery) window.jQuery(choice).trigger('change.select2');
+        if (!choice.value && matching.length) choice.value = String(matching[0].id);
+        if (window.jQuery && window.jQuery(choice).data('select2')) window.jQuery(choice).trigger('change.select2');
+        renderVoiceCards(matching);
         updateControls();
     }
 
@@ -172,15 +227,28 @@ function initStudioVoiceover(studio) {
         note.hidden = !selected;
         note.textContent = selected ? 'Selected voiceover · ' + selected.voice_name + ' · ' + Number(selected.duration_seconds).toFixed(2) + ' s' : '';
         if (!records.length) {
-            history.textContent = 'Generated voiceovers for this campaign will appear here.';
+            const empty = document.createElement('div');
+            empty.className = 'p-3 border rounded-3 bg-light small text-muted';
+            empty.textContent = 'No voiceovers generated yet for this campaign. Choose a voice above and click Generate Voiceover.';
+            history.append(empty);
             return;
         }
         records.forEach(row => {
+            const isSelected = Boolean(Number(row.selected));
             const item = document.createElement('article');
-            item.className = 'border rounded-3 p-3 mb-2';
+            item.className = 'border rounded-3 p-3 mb-2 ' + (isSelected ? 'border-success bg-light' : 'bg-white');
+            const header = document.createElement('div');
+            header.className = 'd-flex flex-wrap align-items-center justify-content-between gap-2 mb-1';
             const title = document.createElement('h4');
-            title.className = 'h6 text-break mb-1';
-            title.textContent = row.voice_name + ' · ' + row.model_code + (Number(row.selected) ? ' · Selected' : '');
+            title.className = 'h6 text-break mb-0';
+            title.textContent = row.voice_name + ' · ' + row.model_code;
+            header.append(title);
+            if (isSelected) {
+                const badge = document.createElement('span');
+                badge.className = 'co-badge co-badge-success';
+                badge.innerHTML = '<i class="bi bi-check-circle-fill" aria-hidden="true"></i>Selected';
+                header.append(badge);
+            }
             const details = document.createElement('p');
             details.className = 'small text-muted mb-2';
             const timestamp = new Date(row.created_at.replace(' ', 'T') + 'Z');
@@ -188,15 +256,15 @@ function initStudioVoiceover(studio) {
             details.textContent = timestamp.toLocaleString() + ' · ' + row.character_count + ' characters · '
                 + (row.script_version_id ? 'Script version #' + row.script_version_id + ' · ' : 'Manual text · ')
                 + costLabel + ' ' + money(row.cost_inr);
-            item.append(title, details);
+            item.append(header, details);
             if (row.status === 'ready') {
                 const audio = document.createElement('audio');
-                audio.className = 'w-100';
+                audio.className = 'w-100 mb-2';
                 audio.controls = true;
                 audio.preload = 'none';
                 audio.src = audioUrl(row.id);
                 const duration = document.createElement('p');
-                duration.className = 'small mb-2';
+                duration.className = 'small fw-medium mb-2';
                 duration.textContent = 'Actual ' + Number(row.duration_seconds).toFixed(2) + ' s · Target at generation ' + row.target_seconds + ' s'
                     + ' · ' + row.audio_format.toUpperCase() + ' · ' + Math.max(1, Math.round(row.audio_bytes / 1024)) + ' KB';
                 const warning = document.createElement('p');
@@ -204,15 +272,21 @@ function initStudioVoiceover(studio) {
                 warning.dataset.actualDuration = row.duration_seconds;
                 const buttons = document.createElement('div');
                 buttons.className = 'd-flex flex-wrap gap-2';
+                if (!isSelected) {
+                    const selectBtn = historyButton('Select Voiceover', () => selectVoiceover(row.id));
+                    selectBtn.className = 'btn btn-primary btn-sm co-btn-primary';
+                    buttons.append(selectBtn);
+                }
+                if (choice) {
+                    const regenBtn = historyButton('Regenerate', () => prepareRegeneration(row));
+                    regenBtn.className = 'btn btn-outline-secondary btn-sm';
+                    buttons.append(regenBtn);
+                }
                 const download = document.createElement('a');
                 download.href = audioUrl(row.id) + '&download=1';
-                download.className = 'btn btn-outline-secondary';
+                download.className = 'btn btn-outline-secondary btn-sm';
                 download.textContent = 'Download';
                 buttons.append(download);
-                if (choice) buttons.append(historyButton('Regenerate', () => prepareRegeneration(row)));
-                if (!Number(row.selected)) {
-                    buttons.append(historyButton('Select Voiceover', () => selectVoiceover(row.id)));
-                }
                 item.append(duration, warning, audio, buttons);
             } else {
                 const label = document.createElement('p');

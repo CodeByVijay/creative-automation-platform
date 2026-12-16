@@ -35,3 +35,11 @@
 - **Consistent Alert Hierarchy**: Use `settings_alert()` in PHP and `window.CreativeOps.renderAlert()` in JS so every error (`alert-danger` + `bi-x-circle-fill`), warning (`alert-warning` + `bi-exclamation-triangle-fill`), success (`alert-success` + `bi-check-circle-fill`), info (`alert-info` + `bi-info-circle-fill`), and processing state (`spinner-border spinner-border-sm`) has an icon, clear heading, and actionable guidance.
 - **Inline Validation & Focus**: Show field errors directly below invalid inputs, expand collapsed `<details>` containing errors, and scroll to/focus the active error.
 - **Persistence & Modal Safety**: Keep important errors visible until resolved or dismissed (do not rely solely on auto-hiding toasts), keep modal errors inside the modal without closing it, and only show success after confirmed backend completion.
+
+
+## Creative Studio Workspace Standards (v0.3+)
+- **Visual-First Creation**: Prefer visual selection cards (`.co-mode-card`, `.co-choice-card`, `.co-voice-card`), clickable suggestion chips (`.co-chip-btn`), and thumbnail pickers (`.co-product-pick-row`, `.co-product-chip`) over dense form tables.
+- **Two Creation Modes**: `videos/create.php` offers **AI Auto Create (Recommended)** for non-technical users and **Manual Studio** for step-by-step control.
+- **Compact Storyboard & Timeline**: Step 2 uses `.co-scene-card` with expandable `<details>` for visual direction and keywords; Step 4 uses `.co-timeline-shell` / `.co-timeline-track` with proportional `.co-timeline-clip` thumbnails and collapsible scene details.
+- **Honest State Representation**: Never display fake waveforms, fake AI recommendations, fake render progress, or hardcoded brand data. Wizard step completion (`.co-step-pill.is-done`) must reflect actual saved/entered completion state.
+- **Future AI Auto Create Pipeline**: `Campaign Brief → AI Creative Director → Voiceover → Smart Media Selection → Branding and Timeline → Human Review → Render and Download`.

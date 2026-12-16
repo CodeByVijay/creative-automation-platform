@@ -1,5 +1,19 @@
 # Development Progress
 
+## Creative Studio Frontend Redesign (v0.3.0)
+
+- **Design System & Shell (`assets/css/app.css`, `includes/header.php`)**: Added visual-first Creative Studio components (`.co-mode-card`, `.co-choice-card`, `.co-chip-btn`, `.co-product-chip`, `.co-scene-card`, `.co-voice-card`, `.co-timeline-shell`, `.co-timeline-clip`, `.co-subtitle-sample`, `.co-project-card`, `.co-checklist-item`) while preserving Bootstrap 5.3.3, Bootstrap Icons, jQuery, Select2, 44px mobile touch targets, and zero external CDNs.
+- **Creative Dashboard & Projects (`dashboard.php`, `videos/index.php`, `libraries/scripts.php`)**: Connected real `script_drafts`, `script_versions`, `campaign_media_plans`, `campaign_media_scenes`, `media_assets`, `api_usage_logs`, `app_settings`, and `brand_settings` to show actual thumbnails, project statuses, durations, creation dates, monthly API spend vs. remaining budget, and direct resume links without fake statistics.
+- **Creation Modes & 6-Step Studio (`videos/create.php`, `includes/voiceover_panel.php`, `includes/media_panel.php`, `assets/js/voiceover.js`, `assets/js/scene-media.js`)**:
+  - Added **AI Auto Create (Recommended)** brief screen with suggested idea chips, visual goal & aspect ratio cards, audience/language/duration chips, searchable product picker with thumbnails & chips, saved brand/provider summary, collapsed Advanced Preferences, and honest pending-backend pipeline notice + one-click transfer to Manual Studio.
+  - Redesigned **Step 1** with visual goal/ratio cards, audience/duration chips, searchable thumbnail product picker synced to `#productSelection`, and collapsed optional details.
+  - Redesigned **Step 2** into compact `.co-scene-card` storyboard cards with thumbnail slots, unassigned AI Creative Director purpose placeholders, and expandable visual direction/keywords.
+  - Redesigned **Step 3** with interactive `.co-voice-card` grid, collapsed Advanced Voice Settings, and highlighted `Select Voiceover` actions.
+  - Redesigned **Step 4** into a visual timeline editor (`.co-timeline-track`) with proportional thumbnail clips, click-to-jump, real selected voiceover info (no fabricated waveform), Smart Media recommendation slots, `Approve Assigned`, and improved media picker modal.
+  - Redesigned **Step 5** with visual Subtitle Style & Scene Transition cards synced to `#subtitleStyle` / `#videoTransition`.
+  - Upgraded **Step 6** with real completion indicators on `#studioStepper`, direct "Go to Step X" links on incomplete checklist items, and future render output container.
+- **Permanent UI Standards (`AGENTS.md`, `docs/UI_GUIDELINES.md`)**: Documented the redesigned workspace as the permanent UI standard and mapped out the future AI Auto Create backend integration points for Codex.
+
 ## Phase 4.1 Readiness (Create Video Steps 3–6)
 
 - **Step 3–6 Wizard Readiness**: Added live selected-voiceover summary (`includes/voiceover_panel.php`, `assets/js/voiceover.js`), scene missing/unapproved/approved badges (`assets/js/scene-media.js`), full `brand_settings` loading, interactive Live Frame Preview (`Browser Preview (Not Final Render)` with scene switcher, media rendering, aspect ratio, frame fit, logo, subtitle styling, and CTA), and dynamic Step 6 Final Review with readiness checklist, recorded vs. estimated costs, and honest Phase 4.1 renderer notices (`videos/create.php`, `assets/css/app.css`).

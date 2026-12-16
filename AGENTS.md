@@ -62,3 +62,13 @@ Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
 - Support standard cPanel shared hosting (PHP 8.3+, MySQL 8.x, Apache) without custom Apache instances, custom ports, Node.js, Composer, or mandatory SSH/environment variables.
 - Use `config/private.php` (with `config/private.sample.php` as template) and project-local `storage/`. Automatically generate and persist `encryption_key` during initial setup if missing (never regenerate an existing key), while preserving optional legacy fallback for existing installations.
 - Keep `setup.php` restricted to when no administrator exists and require a private one-time `install_token`; permanently disable web setup once an administrator is created.
+
+## 9. Permanent Creative Workspace UI Standards & Future AI Auto Create Workflow
+- All future modules and UI updates must follow the visual-first Creative Studio design system in `assets/css/app.css` and `docs/UI_GUIDELINES.md`: visual choice cards (`.co-choice-card`, `.co-mode-card`), suggestion and product chips (`.co-chip-btn`, `.co-product-chip`), compact storyboard cards (`.co-scene-card`), visual voice cards (`.co-voice-card`), horizontal timeline clips (`.co-timeline-clip`), and progressive disclosure of technical settings under `<details>`.
+- Never fabricate AI recommendations, scene purposes, audio waveforms, completed renders, or fake statistics. Unassigned AI slots must clearly state their pending/unassigned status.
+- **Future AI Auto Create Workflow**: `Campaign Brief → AI Creative Director → Voiceover → Smart Media Selection → Branding and Timeline → Human Review → Render and Download`.
+  - Backend integration points for Codex:
+    1. **AI Auto Create Orchestrator**: Consume `#aiAutoCreatePanel` brief inputs (campaign idea, goal, audience, language, duration, aspect ratio, featured products, saved brand & default providers) to drive automated script/storyboard generation, voiceover synthesis, and smart media matching.
+    2. **AI Creative Director**: Populate scene purpose labels (`Hook`, `Problem`, `Product Introduction`, `Product Usage`, `Benefits`, `Emotional Connection`, `Call to Action`) in Step 2/4.
+    3. **Smart Media Selection**: Populate recommended media source (`Actual Product Gallery`, `Stock Video`, `Stock Image`, `Approved Media Library`, `Uploaded Media`), recommendation reason, and suggested English search keywords per scene, and wire `#autoSelectMediaBtn`.
+    4. **Audio Waveform & FFmpeg Rendering (Phase 4.1)**: Provide real server-side audio peak data for `#timelineVoiceTrackLabel` / waveform display, and connect `#renderNowBtn`, `#scheduleRenderBtn`, MP4 download, and `rendering/queue.php`.

@@ -50,7 +50,7 @@ $fullTitle = $pageTitle === APP_NAME ? APP_NAME : $pageTitle . ' — ' . APP_NAM
             </div>
             <div class="d-flex align-items-center gap-2">
                 <a href="<?= e(app_url('videos/create.php')) ?>" class="btn btn-primary btn-sm co-btn-primary">
-                    <i class="bi bi-plus-lg me-1"></i>Create Video
+                    <i class="bi bi-stars me-1"></i>Create AI Video
                 </a>
                 <a href="<?= e(app_url('profile.php')) ?>" class="co-avatar-btn" title="My Profile" aria-label="My Profile">
                     <span><?= e(admin_initial($admin)) ?></span>

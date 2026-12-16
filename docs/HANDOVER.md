@@ -1,5 +1,14 @@
 # Agent Handover
 
+## Creative Studio Frontend Redesign & Codex Backend Integration Points
+
+- **Frontend Redesign Complete (UI/UX Only · v0.3.0)**: `config/config.php` (`APP_VERSION = '0.3.0'`, cache-busting `?v=0.3.0` on all local CSS/JS assets via `asset_url()`), `dashboard.php`, `videos/create.php`, `videos/index.php`, `libraries/scripts.php`, `includes/header.php`, `includes/voiceover_panel.php`, `includes/media_panel.php`, `assets/css/app.css`, `assets/js/voiceover.js`, `assets/js/scene-media.js`, `AGENTS.md`, and `docs/UI_GUIDELINES.md` have been updated to the visual-first Creative Studio design system. All existing form field names, IDs, CSRF tokens, and backend endpoints are preserved.
+- **Future Backend Integration Points for Codex**:
+  1. **AI Auto Create Orchestrator (`videos/create.php` `#aiAutoCreatePanel`)**: Wire `#aiAutoCreateBtn` to an orchestration endpoint implementing `Campaign Brief → AI Creative Director → Voiceover → Smart Media Selection → Branding and Timeline → Human Review → Render and Download`.
+  2. **AI Creative Director**: Populate scene purpose labels (`Hook`, `Problem`, `Product Introduction`, `Product Usage`, `Benefits`, `Emotional Connection`, `Call to Action`) in Step 2/4.
+  3. **Smart Media Selection (`includes/media_panel.php`, `assets/js/scene-media.js`)**: Populate recommended media source, reason, and suggested English keywords per scene, and wire `#autoSelectMediaBtn`.
+  4. **Audio Waveform & Phase 4.1 FFmpeg Rendering**: Provide real audio peak data for Step 4's timeline audio bar, and implement `render_jobs`, background worker, `rendering/queue.php`, and MP4 download in Step 6.
+
 ## Phase 4.1 Readiness (Create Video Steps 3–6)
 
 - **Step 3 Voiceover Verification (`includes/voiceover_panel.php`, `assets/js/voiceover.js`)**: Added `#selectedVoiceoverSummary` showing the active selected voiceover (`voice_name`, `duration_seconds`, recorded `cost_inr`) or a clear warning when none is selected, persisting across reloads via `voiceover_history()` (`selected DESC, id DESC`). Dispatches `studio:voiceover-summary` for Live Frame Preview and Step 6.

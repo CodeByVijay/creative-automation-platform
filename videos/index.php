@@ -1,83 +1,162 @@
 <?php
 /**
  * CreativeOps Studio — Video Projects
- *
- * Phase 1: Project listing, filtering, preview & delete confirmation UI.
+ * Displays saved campaign drafts with real thumbnails, status, duration, and quick-resume links.
  */
+require_once __DIR__ . '/../includes/settings.php';
+$admin = require_admin();
+$db = main_database();
+$settings = app_settings($db);
+
+$q = trim((string) ($_GET['q'] ?? ''));
+$statusFilter = (string) ($_GET['status'] ?? '');
+$ratioFilter = (string) ($_GET['ratio'] ?? '');
+
+$query = $db->prepare(
+    'SELECT d.id, d.title, d.approved, d.updated_at,
+            p.target_seconds, p.aspect_ratio,
+            (SELECT v.content FROM script_versions v WHERE v.draft_id = d.id ORDER BY v.id DESC LIMIT 1) AS latest_content,
+            (SELECT v.created_at FROM script_versions v WHERE v.draft_id = d.id ORDER BY v.id ASC LIMIT 1) AS created_at,
+            (SELECT COUNT(*) FROM campaign_media_scenes s WHERE s.draft_id = d.id) AS scene_count,
+            (SELECT COUNT(*) FROM campaign_media_scenes s WHERE s.draft_id = d.id AND s.media_id IS NOT NULL AND s.approved = 1) AS approved_scene_count,
+            (SELECT s.media_id FROM campaign_media_scenes s WHERE s.draft_id = d.id AND s.media_id IS NOT NULL ORDER BY s.position ASC LIMIT 1) AS thumb_media_id,
+            (SELECT m.kind FROM campaign_media_scenes s JOIN media_assets m ON m.id = s.media_id WHERE s.draft_id = d.id AND s.media_id IS NOT NULL ORDER BY s.position ASC LIMIT 1) AS thumb_kind
+     FROM script_drafts d
+     LEFT JOIN campaign_media_plans p ON p.draft_id = d.id
+     WHERE d.admin_id = ?
+     ORDER BY d.updated_at DESC, d.id DESC'
+);
+$query->execute([$admin['id']]);
+$allProjects = $query->fetchAll(PDO::FETCH_ASSOC);
+
+$projects = array_values(array_filter($allProjects, static function (array $row) use ($q, $statusFilter, $ratioFilter, $settings): bool {
+    $title = (string) ($row['title'] ?? '');
+    if ($q !== '' && stripos($title, $q) === false) {
+        return false;
+    }
+    $isApproved = (int) $row['approved'] === 1;
+    if ($statusFilter === 'draft' && $isApproved) {
+        return false;
+    }
+    if ($statusFilter === 'approved' && !$isApproved) {
+        return false;
+    }
+    if (in_array($statusFilter, ['queued', 'rendering', 'completed', 'failed'], true)) {
+        return false;
+    }
+    $rowRatio = (string) ($row['aspect_ratio'] ?: $settings['aspect_ratio']);
+    if ($ratioFilter !== '' && $rowRatio !== $ratioFilter) {
+        return false;
+    }
+    return true;
+}));
+
 $pageTitle = 'Video Projects';
-$pageSubtitle = 'Manage drafts, rendered videos, and campaign exports';
+$pageSubtitle = 'Manage campaign drafts, timelines, and upcoming exports';
 $activePage = 'videos_index';
 include __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="co-card mb-4">
+<div class="co-card mb-3">
     <div class="co-card-body">
-        <div class="row g-2 align-items-center">
+        <form class="row g-2 align-items-center" method="get">
             <div class="col-12 col-md-5">
                 <div class="input-group">
                     <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                    <input type="search" class="form-control" placeholder="Search video projects..." aria-label="Search video projects">
+                    <input type="search" class="form-control" name="q" value="<?= e($q) ?>" placeholder="Search video projects..." aria-label="Search video projects">
                 </div>
             </div>
             <div class="col-6 col-md-3">
-                <select class="form-select" aria-label="Filter by status">
+                <select class="form-select" name="status" aria-label="Filter by status" data-select2="false" onchange="this.form.submit()">
                     <option value="">All Statuses</option>
-                    <option value="draft">Draft</option>
-                    <option value="queued">Queued</option>
-                    <option value="rendering">Rendering</option>
-                    <option value="completed">Completed</option>
-                    <option value="failed">Failed</option>
+                    <option value="draft"<?= selected_option($statusFilter, 'draft') ?>>Draft</option>
+                    <option value="approved"<?= selected_option($statusFilter, 'approved') ?>>Approved</option>
+                    <option value="completed"<?= selected_option($statusFilter, 'completed') ?>>Completed (Phase 4.1)</option>
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <select class="form-select" aria-label="Filter by aspect ratio">
+                <select class="form-select" name="ratio" aria-label="Filter by aspect ratio" data-select2="false" onchange="this.form.submit()">
                     <option value="">All Ratios</option>
-                    <option value="9:16">9:16 Vertical</option>
-                    <option value="1:1">1:1 Square</option>
-                    <option value="16:9">16:9 Landscape</option>
+                    <option value="9:16"<?= selected_option($ratioFilter, '9:16') ?>>9:16 Vertical</option>
+                    <option value="1:1"<?= selected_option($ratioFilter, '1:1') ?>>1:1 Square</option>
+                    <option value="16:9"<?= selected_option($ratioFilter, '16:9') ?>>16:9 Landscape</option>
                 </select>
             </div>
             <div class="col-12 col-md-2 text-md-end">
                 <a href="<?= e(app_url('videos/create.php')) ?>" class="btn btn-primary co-btn-primary w-100">
-                    <i class="bi bi-plus-lg me-1"></i>New Video
+                    <i class="bi bi-stars me-1"></i>New Video
                 </a>
             </div>
-        </div>
+        </form>
     </div>
 </div>
 
 <div class="co-card">
     <div class="co-card-header">
-        <h2 class="h6 fw-bold mb-0">All Projects (0)</h2>
-        <span class="small text-muted">Sorted by newest</span>
+        <h2 class="h6 fw-bold mb-0">All Projects (<?= count($projects) ?>)</h2>
+        <span class="small text-muted">Sorted by recently updated</span>
     </div>
     <div class="co-card-body">
-        <?php render_empty_state(
-            'bi-collection-play',
-            'No video projects found',
-            'Create your first 9:16 marketing video in the guided Video Creation Studio.',
-            'Create Video',
-            app_url('videos/create.php')
-        ); ?>
-    </div>
-</div>
-
-<!-- Delete Confirmation Modal (Ready for Phase 2) -->
-<div class="modal fade" id="deleteProjectModal" tabindex="-1" aria-labelledby="deleteProjectModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3 class="modal-title h6 fw-bold" id="deleteProjectModalLabel">Delete Video Project</h3>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <?php if (!$projects): ?>
+            <?php render_empty_state(
+                'bi-collection-play',
+                'No video projects found',
+                'Create your first marketing video in the Video Creation Studio to see it here.',
+                'Create Video',
+                app_url('videos/create.php')
+            ); ?>
+        <?php else: ?>
+            <div class="row g-3">
+                <?php foreach ($projects as $proj):
+                    $decoded = $proj['latest_content'] ? json_decode($proj['latest_content'], true) : [];
+                    $fields = is_array($decoded['fields'] ?? null) ? $decoded['fields'] : [];
+                    $projDuration = (int) ($proj['target_seconds'] ?: ($fields['duration'] ?? $settings['video_duration']));
+                    $projRatio = (string) ($proj['aspect_ratio'] ?: $settings['aspect_ratio']);
+                    $isApproved = (int) $proj['approved'] === 1;
+                    $thumbId = (int) ($proj['thumb_media_id'] ?? 0);
+                    $thumbKind = (string) ($proj['thumb_kind'] ?? 'image');
+                    $sceneCount = (int) ($proj['scene_count'] ?? 0);
+                    $approvedScenes = (int) ($proj['approved_scene_count'] ?? 0);
+                    $createdLabel = $proj['created_at'] ? date('M j, Y', strtotime($proj['created_at'])) : date('M j, Y', strtotime($proj['updated_at']));
+                ?>
+                    <div class="col-12 col-lg-6">
+                        <article class="co-project-card h-100">
+                            <div class="co-project-thumb" aria-hidden="true">
+                                <?php if ($thumbId > 0 && $thumbKind === 'image'): ?>
+                                    <img src="<?= e(app_url('libraries/media_file.php?id=' . $thumbId)) ?>" alt="" loading="lazy">
+                                <?php elseif ($thumbId > 0 && $thumbKind === 'video'): ?>
+                                    <video src="<?= e(app_url('libraries/media_file.php?id=' . $thumbId)) ?>" muted preload="metadata"></video>
+                                <?php else: ?>
+                                    <i class="bi bi-film fs-4"></i>
+                                <?php endif; ?>
+                            </div>
+                            <div class="flex-grow-1 min-width-0 d-flex flex-column justify-content-between">
+                                <div>
+                                    <div class="d-flex align-items-start justify-content-between gap-2 mb-1">
+                                        <h3 class="small fw-bold mb-0 text-truncate"><?= e($proj['title'] ?: 'Untitled Campaign') ?></h3>
+                                        <span class="co-badge flex-shrink-0 <?= $isApproved ? 'co-badge-success' : 'co-badge-neutral' ?>">
+                                            <?= $isApproved ? 'Approved' : 'Draft' ?>
+                                        </span>
+                                    </div>
+                                    <div class="text-muted mb-2" style="font-size: 0.75rem;">
+                                        <?= e($projRatio) ?> &middot; <?= $projDuration ?>s &middot; Created <?= e($createdLabel) ?>
+                                        <?php if ($sceneCount > 0): ?>
+                                            &middot; <?= $approvedScenes ?>/<?= $sceneCount ?> scenes ready
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'])) ?>" class="btn btn-outline-primary btn-sm">Reopen</a>
+                                    <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'] . '&step=3')) ?>" class="btn btn-outline-secondary btn-sm">Voiceover</a>
+                                    <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'] . '&step=4')) ?>" class="btn btn-outline-secondary btn-sm">Timeline</a>
+                                    <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'] . '&step=6')) ?>" class="btn btn-outline-secondary btn-sm">Review</a>
+                                </div>
+                            </div>
+                        </article>
+                    </div>
+                <?php endforeach; ?>
             </div>
-            <div class="modal-body small text-muted">
-                Are you sure you want to delete this video project and its temporary render artifacts? This action cannot be undone.
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-danger btn-sm" data-unavailable-action="Deleting project">Delete Project</button>
-            </div>
-        </div>
+        <?php endif; ?>
     </div>
 </div>
 

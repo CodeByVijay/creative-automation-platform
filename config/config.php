@@ -11,7 +11,7 @@ define('CREATIVEOPS_CONFIG_LOADED', true);
 // Application Identity
 define('APP_NAME', 'CreativeOps Studio');
 define('APP_TAGLINE', 'AI-Powered Creative Automation Platform');
-define('APP_VERSION', '0.2.3');
+define('APP_VERSION', '0.3.0');
 define('STORAGE_PATH', dirname(__DIR__) . '/storage');
 define('LOGS_PATH', STORAGE_PATH . '/logs');
 
