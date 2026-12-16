@@ -153,12 +153,14 @@ In **Product Source**, test a saved connection with the password field blank or 
 
 ## Script and Storyboard Generation
 
+Version 0.4.7 uses the improved marketing prompt automatically on existing 0.4.6 installations. This release needs no SQL migration. Edit the shared ad, language, subtitle and stock media guidance under **Settings → Prompt Templates → Default Marketing Prompt**. Saved campaign templates add direction for individual campaigns. **Reset to Recommended Defaults** fills the form for review. Click **Save Default Prompt** to apply it.
+
 For a Phase 2.2 database, apply [the Phase 3.1 upgrade](database/upgrade_3_1.sql) with the schema installer account before using the new PHP files. Fresh databases use the full schema. Then apply [the history and usage upgrade](database/upgrade_3_1_history.sql). The upgrades keep existing keys, URLs, model IDs and templates. Open the saved script provider and select its compatible preset or configure its chat protocol in Advanced Settings.
 
 1. Open **API Configuration**, review the Auvryn or custom compatible preset, and save the API URL, credentials and generation path. If the script provider offers an OpenAI-compatible model list, save its **Model List Path** in **Advanced Settings**.
 2. Open **Configure** and select **Test Connection**. Studio checks the saved model-list path with a read-only GET and shows the available model count or a connection error. Follow **View Available Models** or open **AI Models → Add Model**, select the provider, and use **Fetch Models** to refresh the catalog. Search by name or ID. One selection fills in the editable model ID and display name. Select several models to import them with the same form settings. The list reports imported, skipped and failed counts. You can also enter the model ID and display name manually.
 3. In **Create Video**, enter the campaign objective and any audience, product, tone or message details. In Step 2, pick the provider, model and optional active template. Confirm **Generate** to send the brief. The provider may charge for generation.
-4. Review the script and timed scenes. Edit, approve or regenerate the current draft in the wizard. Save or approve a draft to create a version in **Script History**. Reopen an earlier version there.
+4. Review the narration, subtitles and timed scenes. The estimated word target uses the selected duration and language, with the configured default voice pace when the language matches. The review panels flag copy that may need editing before approval. Edit, approve or regenerate the current draft in the wizard. Save or approve a draft to create a version in **Script History**. Reopen an earlier version there.
 
 Before generating, set both model token prices in INR per million tokens and a positive monthly budget. The app reserves an estimate before generation, checks any configured provider daily budget, and reconciles the estimate when the provider reports token usage. Requests with unavailable usage retain the reservation. Provider invoices can differ from these local estimates.
 

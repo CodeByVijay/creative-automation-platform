@@ -230,7 +230,9 @@ function script_placeholders(): array
     return [
         'business_name' => 'Saved business name', 'campaign_objective' => 'Campaign goal',
         'target_audience' => 'Intended audience', 'products' => 'Selected catalog products',
-        'language' => 'Script language', 'duration' => 'Video length in seconds',
+        'language' => 'Selected script language', 'writing_system' => 'Primary writing system for the selected language',
+        'duration' => 'Requested length in seconds', 'minimum_words' => 'Lower end of the spoken-word target',
+        'maximum_words' => 'Upper end of the spoken-word target',
         'benefits' => 'Key benefits from the brief', 'call_to_action' => 'Campaign call to action',
     ];
 }

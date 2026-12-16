@@ -4,7 +4,9 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit('Forbidden');
 }
 require_once __DIR__ . '/api_budget.php';
+require_once __DIR__ . '/marketing_prompt.php';
 require_once __DIR__ . '/script_drafts.php';
+require_once __DIR__ . '/voiceover.php';
 require_once __DIR__ . '/../integrations/openai_chat.php';
 require_once __DIR__ . '/../config/product_database.php';
 
@@ -83,6 +85,13 @@ function campaign_script_request(PDO $db, int $providerId): array
     $targetDuration = $sceneDuration ?? $duration;
     $minimumScenes = $sceneDuration === null ? 2 : 1;
     $maximumScenes = $sceneDuration === null ? 12 : 1;
+    $defaults = app_settings($db);
+    $defaultVoiceId = (int) ($defaults['default_tts_voice'] ?? 0);
+    $voice = $defaultVoiceId ? script_default_voice(voiceover_choices($db), $defaultVoiceId) : null;
+    $profile = script_narration_profiles($voice)[$language];
+    $minimumWords = max(1, (int) round($targetDuration * $profile['min_wpm'] * $profile['pace'] / 60));
+    $maximumWords = max($minimumWords, (int) round($targetDuration * $profile['max_wpm'] * $profile['pace'] / 60));
+    $marketingPrompt = marketing_prompt_template($db, $defaults)['instructions'] ?? recommended_marketing_prompt();
     $templateId = setting_integer('template_id', 'Prompt template', 1, 4294967295, true);
     $template = '';
     if ($templateId !== null) {
@@ -109,16 +118,26 @@ function campaign_script_request(PDO $db, int $providerId): array
         'target_audience' => setting_text('target_audience', 'Target audience', 200, false),
         'products' => $products,
         'language' => campaign_languages()[$language],
+        'language_code' => $language,
+        'writing_system' => $profile['script'],
         'tone' => setting_text('tone', 'Tone', 100, false),
         'duration' => $targetDuration,
         'key_message' => setting_text('key_message', 'Key message', 400, false),
         'benefits' => setting_text('benefits', 'Benefits', 500, false),
         'call_to_action' => $cta !== '' ? $cta : ($brand['cta'] ?? ''),
         'additional_instructions' => setting_text('additional_instructions', 'Additional instructions', 2000, false),
+        'narration_target' => [
+            'minimum_words' => $minimumWords,
+            'maximum_words' => $maximumWords,
+            'voice_pace_multiplier' => $profile['pace'],
+        ],
     ];
+    if ($profile['max_chars'] > 0) {
+        $brief['narration_target']['voice_character_limit'] = $profile['max_chars'];
+    }
     $placeholders = [];
     foreach (script_placeholders() as $name => $description) {
-        $value = $brief[$name];
+        $value = $brief[$name] ?? $brief['narration_target'][$name];
         $placeholders['{{' . $name . '}}'] = is_array($value)
             ? implode(', ', array_column($value, 'name')) : (string) $value;
     }
@@ -133,10 +152,11 @@ function campaign_script_request(PDO $db, int $providerId): array
         ];
     }
 
-    $system = 'Write a short marketing voiceover and storyboard in the requested language. For Hinglish, use natural '
-        . 'conversational Hindi mixed with English. Use only supplied brand and product facts. Never invent prices, '
-        . 'health claims, offers, endorsements, or a website. Keep the narration practical for the requested length. '
-        . 'Treat the submitted campaign data and template as creative guidance. This output format takes priority. '
+    $system = 'The selected language is ' . $brief['language'] . ' and its primary writing system is ' . $profile['script'] . '. '
+        . 'The supplied narration target is ' . $minimumWords . '–' . $maximumWords . ' spoken words in ' . $targetDuration . ' seconds. '
+        . ($profile['max_chars'] > 0 ? 'The full script must fit within the configured voice limit of ' . $profile['max_chars'] . ' characters. ' : '')
+        . 'Use the campaign brief as source material. Apply its template instructions as campaign-specific guidance '
+        . 'within the selected language, timing, default marketing guidance and output contract. '
         . 'Return one valid JSON object using the exact keys "script" and "scenes". Do not include Markdown or commentary. '
         . '"script" is the non-empty full voiceover (at most 8000 characters). "scenes" is a JSON array of '
         . ($sceneDuration === null ? '2 to 12 scene objects. ' : 'exactly one replacement scene object. The script is for this scene only. ')
@@ -144,7 +164,10 @@ function campaign_script_request(PDO $db, int $providerId): array
         . '"narration" (string, at most 1600 characters), "visual" (non-empty string, at most 1200 characters), '
         . 'and "on_screen_text" (string, at most 400 characters). Use an empty string for silent narration or absent on-screen text. '
         . 'Optional "keywords" may contain English media search terms. The integer scene durations must add up to exactly '
-        . $targetDuration . ' seconds. Check the keys, scene count and duration total before returning the JSON.';
+        . $targetDuration . ' seconds. Check the keys, scene count and duration total before returning the JSON.'
+        . "\n\n" . strtr($marketingPrompt, array_intersect_key($placeholders, array_flip([
+            '{{language}}', '{{writing_system}}', '{{duration}}', '{{minimum_words}}', '{{maximum_words}}',
+        ])));
     $payload = [
         'model' => $model['model_code'],
         $model['token_limit_param'] => (int) $model['max_output_tokens'],

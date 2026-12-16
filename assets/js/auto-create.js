@@ -91,15 +91,6 @@
             reviewApproveBtn: document.getElementById('reviewApproveBtn')
         };
 
-        function estimateSeconds(text) {
-            var trimmed = (text || '').trim();
-            if (!trimmed) return 0;
-            var words = trimmed.split(/\s+/).length;
-            var byWords = Math.ceil(words * 60 / 145);
-            var byChars = Math.ceil(trimmed.length / 14);
-            return Math.max(byWords, words < 3 ? byChars : 0);
-        }
-
         function formatInr(amount) {
             return '₹' + Number(amount || 0).toLocaleString('en-IN', {
                 minimumFractionDigits: 2,
@@ -225,7 +216,8 @@
 
             var scriptText = el.reviewScriptEditor ? el.reviewScriptEditor.value : '';
             if (el.reviewCharCount) el.reviewCharCount.textContent = String(scriptText.length);
-            if (el.reviewEstDuration) el.reviewEstDuration.textContent = estimateSeconds(scriptText) + 's';
+            var readTime = cfg.reviewNarration(scriptText, state.lang, state.duration, Boolean(scriptText.trim()));
+            if (el.reviewEstDuration) el.reviewEstDuration.textContent = readTime + 's';
 
             if (el.reviewEstCostMeta) {
                 if (state.source === 'ai' && el.aiModel && el.aiModel.value) {
@@ -371,6 +363,7 @@
                 document.querySelectorAll('#autoLanguageChips [data-lang-value]').forEach(function (c) {
                     c.classList.toggle('is-active', c === chip);
                 });
+                syncReviewMetadata();
             });
         });
 

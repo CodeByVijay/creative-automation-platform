@@ -1,21 +1,45 @@
 <?php
-require_once __DIR__ . '/../includes/settings.php';
+require_once __DIR__ . '/../includes/marketing_prompt.php';
 $admin = require_admin();
 $db = main_database();
 $types = campaign_types();
+$recommendedPrompt = recommended_marketing_prompt();
+$defaultPromptError = false;
 $id = $_SERVER['REQUEST_METHOD'] === 'POST' ? 0 : record_id();
 $error = '';
 $template = ['name' => '', 'campaign_type' => 'customer_acquisition', 'instructions' => '', 'active' => 1];
-$query = $db->prepare('SELECT name, campaign_type, instructions, active FROM prompt_templates WHERE id = ?');
+$query = $db->prepare("SELECT name, campaign_type, instructions, active FROM prompt_templates WHERE id=? AND campaign_type<>'default_marketing'");
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
     $id = record_id();
     try {
         $action = post_value('action');
+        if ($action === 'save_default') {
+            $instructions = setting_text('default_instructions', 'Default marketing instructions', 12000);
+            $db->beginTransaction();
+            // The setting's primary key serializes the first save as well as subsequent edits.
+            $db->prepare("INSERT INTO app_settings (setting_key, setting_value) VALUES ('marketing_prompt_template_id', '')
+                ON DUPLICATE KEY UPDATE setting_key=setting_key")->execute();
+            $current = marketing_prompt_template($db, app_settings($db), true);
+            if (!$current) {
+                $db->prepare("INSERT INTO prompt_templates (name, campaign_type, instructions)
+                    VALUES ('Default Marketing Prompt', 'default_marketing', ?)")->execute([$instructions]);
+                $defaultId = (int) $db->lastInsertId();
+                $db->prepare("UPDATE app_settings SET setting_value=? WHERE setting_key='marketing_prompt_template_id'")
+                    ->execute([$defaultId]);
+                audit_change($db, (int) $admin['id'], 'created', 'prompt_template', $defaultId, ['instructions']);
+            } elseif ($current['instructions'] !== $instructions) {
+                $db->prepare('UPDATE prompt_templates SET instructions=? WHERE id=?')->execute([$instructions, $current['id']]);
+                audit_change($db, (int) $admin['id'], 'updated', 'prompt_template', (int) $current['id'], ['instructions']);
+            }
+            $db->commit();
+            flash_success('Default marketing prompt saved.');
+            redirect_to('settings/prompt_templates.php#defaultMarketingPrompt');
+        }
         if ($action === 'enable' || $action === 'disable') {
             $db->beginTransaction();
-            $lock = $db->prepare('SELECT active FROM prompt_templates WHERE id = ? FOR UPDATE');
+            $lock = $db->prepare("SELECT active FROM prompt_templates WHERE id=? AND campaign_type<>'default_marketing' FOR UPDATE");
             $lock->execute([$id]);
             $current = $lock->fetch(PDO::FETCH_ASSOC);
             if (!$current) {
@@ -39,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
         $db->beginTransaction();
         if ($id) {
-            $lock = $db->prepare('SELECT name, campaign_type, instructions, active FROM prompt_templates WHERE id = ? FOR UPDATE');
+            $lock = $db->prepare("SELECT name, campaign_type, instructions, active FROM prompt_templates WHERE id=? AND campaign_type<>'default_marketing' FOR UPDATE");
             $lock->execute([$id]);
             $previous = $lock->fetch(PDO::FETCH_ASSOC);
             if (!$previous) {
@@ -68,6 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->rollBack();
         }
         $error = settings_error($exception);
+        $defaultPromptError = $action === 'save_default';
     }
 }
 if ($id) {
@@ -93,16 +118,39 @@ if ($filterType !== '') {
     $list = $db->prepare('SELECT id, name, campaign_type, active FROM prompt_templates WHERE campaign_type = ? ORDER BY name, id');
     $list->execute([$filterType]);
 } else {
-    $list = $db->prepare('SELECT id, name, campaign_type, active FROM prompt_templates ORDER BY name, id');
+    $list = $db->prepare("SELECT id, name, campaign_type, active FROM prompt_templates WHERE campaign_type<>'default_marketing' ORDER BY name, id");
     $list->execute();
 }
 $templates = $list->fetchAll(PDO::FETCH_ASSOC);
+$defaultInstructions = $defaultPromptError ? post_value('default_instructions')
+    : (marketing_prompt_template($db, app_settings($db))['instructions'] ?? $recommendedPrompt);
 $pageTitle = 'Prompt Templates';
 $pageSubtitle = 'Reusable script and storyboard instructions by campaign category';
 $activePage = 'set_prompts';
 include __DIR__ . '/../includes/header.php';
 settings_alert($error);
 ?>
+<div class="co-card mb-4" id="defaultMarketingPrompt">
+    <div class="co-card-header flex-wrap gap-2">
+        <h2 class="h6 fw-bold mb-0">Default Marketing Prompt</h2>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="resetDefaultMarketingPrompt">Reset to Recommended Defaults</button>
+    </div>
+    <div class="co-card-body">
+        <form method="post" action="<?= e(app_url('settings/prompt_templates.php#defaultMarketingPrompt')) ?>">
+            <?php csrf_field(); ?>
+            <input type="hidden" name="action" value="save_default">
+            <input type="hidden" name="id" value="0">
+            <label for="defaultMarketingInstructions" class="form-label small fw-semibold">Marketing Instructions *</label>
+            <textarea class="form-control<?= $defaultPromptError ? ' is-invalid' : '' ?>" id="defaultMarketingInstructions"
+                name="default_instructions" required maxlength="12000" rows="10" aria-describedby="defaultMarketingHelp<?= $defaultPromptError ? ' defaultMarketingError' : '' ?>"><?= e($defaultInstructions) ?></textarea>
+            <?php if ($defaultPromptError): ?>
+                <div class="invalid-feedback" id="defaultMarketingError"><?= e($error) ?></div>
+            <?php endif; ?>
+            <div class="form-text" id="defaultMarketingHelp">These instructions apply to every AI script. Campaign templates add guidance for a specific ad. Use up to 12,000 characters. Studio fills in {{language}}, {{writing_system}}, {{duration}}, {{minimum_words}} and {{maximum_words}} when they appear here.</div>
+            <button type="submit" class="btn btn-primary co-btn-primary mt-3"><i class="bi bi-check2 me-1"></i>Save Default Prompt</button>
+        </form>
+    </div>
+</div>
 <div class="row g-4">
     <div class="col-12 col-lg-6">
         <div class="co-card">
@@ -178,7 +226,7 @@ settings_alert($error);
                     <div class="col-12">
                         <label class="form-label small fw-semibold" for="instructions">Script &amp; Storyboard Instructions *</label>
                         <textarea class="form-control" id="instructions" name="instructions" rows="8" maxlength="12000" required placeholder="Define hook style, scene pacing (Hook -> Product -> CTA), tone, and structured storyboard output rules..."><?= e($template['instructions']) ?></textarea>
-                        <div class="form-text">Write reusable instructions. Studio replaces placeholders with the selected campaign details when generating.</div>
+                        <div class="form-text">Add guidance for this campaign alongside the default marketing prompt. Studio fills in placeholders with the selected campaign details.</div>
                         <details class="mt-2">
                             <summary class="co-settings-summary small fw-semibold">Available Placeholders</summary>
                             <dl class="small mb-0">
@@ -203,6 +251,13 @@ settings_alert($error);
 </div>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    var defaultInstructions = document.getElementById('defaultMarketingInstructions');
+    if (defaultInstructions.classList.contains('is-invalid')) defaultInstructions.focus();
+    document.getElementById('resetDefaultMarketingPrompt').addEventListener('click', function () {
+        if (confirm('Fill in the recommended marketing prompt? Your saved prompt changes when you click Save Default Prompt.')) {
+            defaultInstructions.value = <?= json_encode($recommendedPrompt, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        }
+    });
     var presetSelect = document.getElementById('templatePreset');
     var resetBtn = document.getElementById('resetTemplatePresetBtn');
     var samples = {

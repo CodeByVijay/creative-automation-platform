@@ -59,10 +59,13 @@ $modelQuery = $db->prepare("SELECT m.id, m.name, m.provider_id, m.input_inr_per_
     WHERE m.active = 1 AND p.active = 1 AND p.service_type = 'script' AND p.chat_protocol = 'openai_chat' ORDER BY m.name");
 $modelQuery->execute();
 $models = $modelQuery->fetchAll(PDO::FETCH_ASSOC);
-$promptQuery = $db->prepare('SELECT id, name, campaign_type, instructions FROM prompt_templates WHERE active = 1 ORDER BY name, id');
+$promptQuery = $db->prepare("SELECT id, name, campaign_type, instructions FROM prompt_templates
+    WHERE active=1 AND campaign_type<>'default_marketing' ORDER BY name, id");
 $promptQuery->execute();
 $templates = $promptQuery->fetchAll(PDO::FETCH_ASSOC);
 $voices = voiceover_choices($db);
+$defaultVoice = script_default_voice($voices, (int) ($defaults['default_tts_voice'] ?? 0));
+$narrationProfiles = script_narration_profiles($defaultVoice);
 $voiceHistory = $draftId ? voiceover_history($db, (int) $admin['id'], (int) $draftId) : [];
 $scriptQuery = $db->prepare('SELECT v.id, v.draft_id, d.title, d.approved, v.content, v.created_at
     FROM script_versions v
@@ -154,16 +157,7 @@ if ($defaultScriptProviderId > 0) {
         }
     }
 }
-$defaultVoiceName = '';
-foreach ($voices as $v) {
-    if ((int) $v['id'] === (int) ($defaults['default_tts_voice'] ?? 0)) {
-        $defaultVoiceName = $v['name'];
-        break;
-    }
-}
-if ($defaultVoiceName === '' && $voices) {
-    $defaultVoiceName = $voices[0]['name'];
-}
+$defaultVoiceName = $defaultVoice['name'] ?? $voices[0]['name'] ?? '';
 
 $pageTitle = 'Create AI Video';
 $pageSubtitle = 'Choose AI Auto Create or build step-by-step in Manual Studio';
@@ -429,7 +423,7 @@ include __DIR__ . '/../includes/header.php';
                                     <div class="col-12 col-md-4">
                                         <label for="autoAiTemplate" class="form-label small fw-semibold mb-1">Prompt Template</label>
                                         <select class="form-select form-select-sm" id="autoAiTemplate">
-                                            <option value="">Default brief prompt</option>
+                                            <option value="">Use default marketing prompt</option>
                                             <?php foreach ($templates as $template): ?>
                                                 <option value="<?= (int) $template['id'] ?>" data-campaign="<?= e($template['campaign_type']) ?>"><?= e($template['name']) ?></option>
                                             <?php endforeach; ?>
@@ -609,7 +603,9 @@ include __DIR__ . '/../includes/header.php';
                             <label for="reviewScriptEditor" class="form-label small fw-semibold mb-0">Full Script for Approval</label>
                             <span class="small text-muted" id="reviewCopyHint">Edits here sync to Manual Studio without overwriting saved library versions.</span>
                         </div>
-                        <textarea class="form-control" id="reviewScriptEditor" rows="6" maxlength="8000" placeholder="Generate a script with AI, write your own script, or select a saved script above to review and approve it here..."></textarea>
+                        <textarea class="form-control" id="reviewScriptEditor" rows="6" maxlength="8000" aria-describedby="autoNarrationTarget" placeholder="Generate a script with AI, write your own script, or select a saved script above to review and approve it here..."></textarea>
+                        <div class="form-text" id="autoNarrationTarget"></div>
+                        <div class="mt-2"><div id="autoScriptQuality" hidden></div></div>
                     </div>
 
                     <!-- Future Quick Script Improvement Options -->
@@ -1141,7 +1137,7 @@ include __DIR__ . '/../includes/header.php';
                             <a class="small" href="<?= e(app_url('settings/prompt_templates.php')) ?>">Manage Templates</a>
                         </div>
                         <select class="form-select form-select-sm" id="promptTemplate">
-                            <option value="">Choose a template for this campaign</option>
+                            <option value="">Use default marketing prompt</option>
                             <?php foreach ($templates as $template): ?>
                                 <option value="<?= (int) $template['id'] ?>" data-campaign="<?= e($template['campaign_type']) ?>"
                                     data-instructions="<?= e($template['instructions']) ?>"><?= e($template['name']) ?></option>
@@ -1156,7 +1152,9 @@ include __DIR__ . '/../includes/header.php';
                         <label for="scriptEditor" class="form-label small fw-semibold mb-0">Voiceover Script</label>
                         <span class="co-badge co-badge-neutral">Est. Read Time: <strong id="estScriptDuration" class="ms-1">0s</strong></span>
                     </div>
-                    <textarea class="form-control" id="scriptEditor" rows="4" maxlength="8000" placeholder="Write your marketing script here or click Generate Script above..."></textarea>
+                    <textarea class="form-control" id="scriptEditor" rows="4" maxlength="8000" aria-describedby="manualNarrationTarget" placeholder="Write your marketing script here or click Generate Script above..."></textarea>
+                    <div class="form-text" id="manualNarrationTarget"></div>
+                    <div class="mt-2"><div id="manualScriptQuality" hidden></div></div>
                 </div>
 
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-3 border-bottom">
@@ -1205,8 +1203,8 @@ include __DIR__ . '/../includes/header.php';
                                     <label class="col-4 col-sm-3 small fw-semibold">Seconds
                                         <input type="number" min="1" max="90" class="form-control form-control-sm mt-1" data-scene-field="duration_seconds">
                                     </label>
-                                    <label class="col-8 col-sm-9 small fw-semibold">On-Screen Text
-                                        <input type="text" maxlength="400" class="form-control form-control-sm mt-1" data-scene-field="on_screen_text" placeholder="Short hook or headline...">
+                                    <label class="col-8 col-sm-9 small fw-semibold">Subtitles / On-Screen Text
+                                        <input type="text" maxlength="400" class="form-control form-control-sm mt-1" data-scene-field="on_screen_text" placeholder="Short caption in the campaign language">
                                     </label>
                                     <label class="col-12 small fw-semibold">Scene Narration
                                         <textarea rows="2" maxlength="1600" class="form-control form-control-sm mt-1" data-scene-field="narration" placeholder="What the voiceover says in this scene..."></textarea>
@@ -1218,7 +1216,7 @@ include __DIR__ . '/../includes/header.php';
                                         <label class="col-12 small">Visual Direction
                                             <textarea rows="2" maxlength="1200" class="form-control form-control-sm mt-1" data-scene-field="visual"></textarea>
                                         </label>
-                                        <label class="col-12 small">Media Keywords
+                                        <label class="col-12 small">Media Keywords (English)
                                             <input maxlength="255" class="form-control form-control-sm mt-1" data-scene-field="keywords">
                                         </label>
                                     </div>
@@ -1462,6 +1460,7 @@ include __DIR__ . '/../includes/header.php';
 <script defer src="<?= e(asset_url('js/scene-media.js')) ?>"></script>
 <?php include __DIR__ . '/../includes/render_review_modal.php'; ?>
 <script defer src="<?= e(asset_url('js/auto-create.js')) ?>"></script>
+<script defer src="<?= e(asset_url('js/script-review.js')) ?>"></script>
 <script defer src="<?= e(asset_url('js/render.js')) ?>"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -2064,18 +2063,40 @@ document.addEventListener('DOMContentLoaded', function () {
         container.appendChild(details);
     }
 
+    var narrationProfiles = <?= json_encode($narrationProfiles, JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>;
+    var languageLabels = <?= json_encode($languageLabels, JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>;
+
+    function reviewNarration(mode, text, language, duration, includeScenes) {
+        var profile = narrationProfiles[language] || narrationProfiles.en;
+        var scenes = includeScenes && storyboardList ? Array.from(storyboardList.children).map(sceneValues) : [];
+        var review = window.reviewScriptQuality(text, scenes, profile, languageLabels[language] || languageLabels.en, duration);
+        document.getElementById(mode + 'NarrationTarget').textContent = duration > 0
+            ? review.words + ' spoken words · Target about ' + review.minimum + '–' + review.maximum + ' for ' + duration + 's'
+            : review.words + ' spoken words';
+        var notice = document.getElementById(mode + 'ScriptQuality');
+        var message = review.warnings.join(' ');
+        if (notice.dataset.message !== message) {
+            window.CreativeOps.renderAlert(notice, 'warning', message, 'Review Script Quality');
+            notice.dataset.message = message;
+        }
+        return review.seconds;
+    }
+
     /* AI Auto Create Controller */
     if (typeof window.initAutoCreateStudio === 'function') {
         window.initAutoCreateStudio({
             savedScripts: <?= json_encode($savedScriptsData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
             models: <?= json_encode($models, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
-            languageLabels: <?= json_encode($languageLabels, JSON_HEX_TAG) ?>,
+            languageLabels: languageLabels,
             defaultLang: <?= json_encode(array_key_first(campaign_languages()) ?: 'en') ?>,
             defaultDuration: <?= (int) $duration ?>,
             defaultRatio: <?= json_encode($ratio) ?>,
             getRecordedCost: function () { return wizardState.recordedVoiceCost; },
             saveDraft: function (approve, text) { return saveDraft(approve, text); },
             triggerAiGenerate: function () { return generateScript(null, true); },
+            reviewNarration: function (text, language, duration, includeScenes) {
+                return reviewNarration('auto', text, language, duration, includeScenes);
+            },
             validateObjective: validateObjective,
             showDiagnostics: showScriptDiagnostics,
             switchToManual: function () {
@@ -2163,6 +2184,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var generationStatus = document.getElementById('generationStatus');
     var generationToken = generationForm.elements.generation_token;
     var objective = document.getElementById('campaignGoal');
+    var campaignLanguage = document.getElementById('campaignLanguage');
     var generating = false;
 
     function setApproved(approved) {
@@ -2173,10 +2195,13 @@ document.addEventListener('DOMContentLoaded', function () {
         if (changed) document.dispatchEvent(new Event('studio:script-approval-changed'));
     }
 
+    function refreshScriptQuality() {
+        estimatedDuration.textContent = reviewNarration('manual', scriptEditor.value, campaignLanguage.value,
+            Number(videoDuration.value), true) + 's';
+    }
+
     function updateScriptEstimate() {
-        var script = scriptEditor.value.trim();
-        var words = script ? script.split(/\s+/).length : 0;
-        estimatedDuration.textContent = Math.ceil(words * 60 / 145) + 's';
+        refreshScriptQuality();
         setApproved(false);
         syncFinalReview();
     }
@@ -2185,7 +2210,9 @@ document.addEventListener('DOMContentLoaded', function () {
         saveDraft(approveBtn.getAttribute('aria-pressed') !== 'true');
     });
     scriptEditor.addEventListener('input', updateScriptEstimate);
-    storyboardList.addEventListener('input', function () { setApproved(false); syncFinalReview(); });
+    storyboardList.addEventListener('input', function () { refreshScriptQuality(); setApproved(false); syncFinalReview(); });
+    campaignLanguage.addEventListener('change', refreshScriptQuality);
+    videoDuration.addEventListener('input', refreshScriptQuality);
 
     function addStoryboardScene(scene) {
         var card = sceneTemplate.content.cloneNode(true);
@@ -2321,6 +2348,7 @@ document.addEventListener('DOMContentLoaded', function () {
         syncFinalReview();
         goToStep(2);
     }
+    refreshScriptQuality();
     [campaignName, objective, videoDuration, aspectRatio].forEach(function (field) {
         field.addEventListener('input', function () { setApproved(false); syncFinalReview(); });
         field.addEventListener('change', function () { setApproved(false); syncFinalReview(); });
