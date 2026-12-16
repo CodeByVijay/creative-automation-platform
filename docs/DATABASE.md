@@ -38,6 +38,9 @@ Run `php database/create_admin.php ADMIN_EMAIL "Administrator Name"` from the ap
 | `product_source_config` | Last verified catalog connection settings, table relationships, field mappings and filters |
 | `product_source_drafts` | Saved connection and in-progress catalog settings, discovery metadata and edit revision |
 | `activity_logs` | Administrator, action, affected record, UTC time and changed field names |
+| `script_drafts`, `script_versions` | Campaign drafts, script and storyboard revisions |
+| `api_usage_logs` | API reservations, calculated cost, provider-reported token usage and billing outcome |
+| `voiceover_generations` | Preview and full audio attempts, script version, request metadata, private file reference and selection |
 
 Configuration changes and their audit records commit together. Provider keys, extra headers and product database passwords use authenticated Sodium encryption with a random nonce and purpose-specific keys. Replace credentials from the admin panel. Key rotation requires decrypting with the old key and re-encrypting with the new key before switching, or re-entering all affected credentials after switching. Preserve the original key with encrypted database backups.
 
@@ -51,6 +54,16 @@ The upgrade preserves old provider URLs, keys, and model IDs. Existing script pr
 
 The wizard reads the selected catalog product IDs and includes only the mapped name, description, category, price, weight and quantity in the request. Database credentials stay on the server. Saved scripts and storyboard versions live in `script_drafts` and `script_versions`. Apply `database/upgrade_3_1_history.sql` to an existing installation. The `api_usage_logs` table stores reservations and provider-reported usage without storing API keys or campaign text.
 
+
+## Upgrade for Phase 3.2
+
+Import [database/upgrade_3_2.sql](../database/upgrade_3_2.sql) in the Studio database after the Phase 3.1 history upgrade. The statement checks allow reimport after a partial or completed run. Existing provider and voice rows retain their settings. Review the Sarvam preset and save each voice profile to opt in.
+
+`api_providers.tts_protocol` selects the REST adapter. `voice_configurations.tts_settings` stores character limit, preview text, and optional parameters. Each voice profile also holds the model, speaker, configured language, rate and format. `app_settings.default_tts_voice` determines the default provider and model through that profile. The Studio product account and catalog schema require no changes.
+
+A `script_drafts` row identifies the campaign. A full voiceover links to that draft and to its source `script_versions` row when available. An approved request from a new manual campaign creates its initial draft and script version. Each attempt has a unique usage record and snapshots the text, effective parameters, labels, character count, estimate and target duration. Audio duration, size and request ID are recorded when available. A transaction locks the campaign draft when selecting one successful full clip.
+
+The voiceover usage row keeps `model_id` empty because its model is attached to the voice profile. It uses the same monthly budget lock and provider daily limit as script generation. A successful Sarvam response with usable, saved audio records a calculated estimate. Confirmed rejections release the amount and record zero cost. Timeout, ambiguous server failure and unusable successful responses retain the reservation as uncertain. Interrupted attempts older than 15 minutes are reconciled on the administrator’s next approved generation or when they choose Refresh History in the wizard. Uncertain amounts count toward budget limits pending account-level billing review.
 
 ## Product database
 
@@ -81,4 +94,4 @@ Apache must deny serving `database/`, `config/`, `includes/`, documentation and 
 
 ## Future tables
 
-Plan `video_projects` and `video_scenes` for drafts, approvals and timelines, `media_library`, `music_library` and `script_library` for private assets and saved creative work, `render_jobs` for queue state and locking, and `api_usage_logs` for measured cost and budget enforcement. The database currently stores configuration for these future workers.
+Future tables can cover scene timelines, private media and music assets, and render queue jobs. Campaign drafts, scripts, voiceover versions and API usage already have persisted records.

@@ -10,8 +10,9 @@ $totals = $db->prepare("SELECT COALESCE(SUM(CASE WHEN status <> 'failed' THEN co
     FROM api_usage_logs WHERE created_at >= ?");
 $totals->execute([$month->format('Y-m-d H:i:s')]);
 $costs = $totals->fetch(PDO::FETCH_ASSOC);
-$query = $db->prepare('SELECT u.*, p.name AS provider, m.name AS model FROM api_usage_logs u
-    JOIN api_providers p ON p.id=u.provider_id JOIN ai_models m ON m.id=u.model_id ORDER BY u.id DESC LIMIT 100');
+$query = $db->prepare('SELECT u.*, p.name AS provider, COALESCE(v.model_code,m.name) AS model, v.kind, v.character_count, v.diagnostic FROM api_usage_logs u
+    JOIN api_providers p ON p.id=u.provider_id LEFT JOIN ai_models m ON m.id=u.model_id
+    LEFT JOIN voiceover_generations v ON v.usage_id=u.id ORDER BY u.id DESC LIMIT 100');
 $query->execute();
 $requests = $query->fetchAll(PDO::FETCH_ASSOC);
 $pageTitle = 'API Usage & Costs';
@@ -20,7 +21,7 @@ include __DIR__ . '/../includes/header.php';
 ?>
 <div class="alert alert-light border d-flex flex-wrap gap-3">
     <span>Monthly budget <strong>₹<?= e(number_format((float) $settings['monthly_budget_inr'], 2)) ?></strong></span>
-    <span>Measured <strong>₹<?= e(number_format((float) $costs['measured'], 4)) ?></strong></span>
+    <span>Provider-reported usage at configured rates <strong>₹<?= e(number_format((float) $costs['measured'], 4)) ?></strong></span>
     <span>Counted against budget <strong>₹<?= e(number_format((float) $costs['total'], 4)) ?></strong></span>
     <a href="<?= e(app_url('settings/general.php')) ?>">Edit Budget</a>
 </div>
@@ -31,8 +32,16 @@ include __DIR__ . '/../includes/header.php';
         <?php foreach ($requests as $request): ?>
             <div class="border-bottom py-2">
                 <strong class="text-break"><?= e($request['provider'] . ' · ' . $request['model']) ?></strong>
-                <div class="small"><?= e($request['created_at']) ?> UTC · <?= e(ucfirst($request['status'])) ?>
+                <div class="small"><?= e($request['created_at']) ?> UTC · <?= e(match ($request['status']) {
+                        'estimated' => 'Calculated estimate', 'uncertain' => 'Billing uncertain', 'measured' => 'Provider usage at configured rates',
+                        default => ucfirst($request['status']),
+                    }) ?>
                     · ₹<?= e(number_format((float) $request['cost_inr'], 6)) ?>
+                    <?php if ($request['kind']): ?>
+                        · <?= $request['kind'] === 'preview' ? 'Voice preview' : 'Voiceover' ?>
+                        · <?= (int) $request['character_count'] ?> characters
+                        <?php if ($request['diagnostic']): ?>· <?= e($request['diagnostic']) ?><?php endif; ?>
+                    <?php endif; ?>
                     <?php if ($request['prompt_tokens'] !== null): ?>
                         · <?= (int) $request['prompt_tokens'] ?> input / <?= (int) $request['output_tokens'] ?> output tokens
                     <?php endif; ?>

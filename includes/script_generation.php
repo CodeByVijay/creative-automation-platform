@@ -3,6 +3,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(403);
     exit('Forbidden');
 }
+require_once __DIR__ . '/api_budget.php';
 require_once __DIR__ . '/../integrations/openai_chat.php';
 require_once __DIR__ . '/../config/product_database.php';
 
@@ -191,9 +192,7 @@ function reserve_script_usage(PDO $db, int $providerId, int $modelId, array $pay
 {
     $db->beginTransaction();
     try {
-        $lock = $db->prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'monthly_budget_inr' FOR UPDATE");
-        $lock->execute();
-        $monthlyBudget = $lock->fetchColumn();
+        $monthlyBudget = lock_api_budget($db);
         $query = $db->prepare('SELECT m.input_inr_per_million, m.output_inr_per_million, p.daily_budget_inr
             FROM ai_models m JOIN api_providers p ON p.id=m.provider_id WHERE m.id=? AND p.id=?');
         $query->execute([$modelId, $providerId]);
@@ -203,21 +202,7 @@ function reserve_script_usage(PDO $db, int $providerId, int $modelId, array $pay
         }
         $estimate = ceil((float) $rates['input_inr_per_million'] * (strlen(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) + 1024)
             + (float) $rates['output_inr_per_million'] * ($payload['max_tokens'] ?? $payload['max_completion_tokens'])) / 1000000;
-        $settings = app_settings($db);
-        $now = new DateTimeImmutable('now', new DateTimeZone($settings['timezone']));
-        $utc = new DateTimeZone('UTC');
-        $query = $db->prepare("SELECT COALESCE(SUM(cost_inr),0) FROM api_usage_logs WHERE created_at >= ? AND status <> 'failed'");
-        $query->execute([$now->modify('first day of this month')->setTime(0,0)->setTimezone($utc)->format('Y-m-d H:i:s')]);
-        if ((float) $monthlyBudget <= 0 || $query->fetchColumn() + $estimate > (float) $monthlyBudget) {
-            throw new InvalidArgumentException('The estimated request would exceed the monthly API budget.');
-        }
-        if ($rates['daily_budget_inr'] !== null) {
-            $query = $db->prepare("SELECT COALESCE(SUM(cost_inr),0) FROM api_usage_logs WHERE created_at >= ? AND provider_id = ? AND status <> 'failed'");
-            $query->execute([$now->setTime(0,0)->setTimezone($utc)->format('Y-m-d H:i:s'), $providerId]);
-            if ((float) $rates['daily_budget_inr'] <= 0 || $query->fetchColumn() + $estimate > (float) $rates['daily_budget_inr']) {
-                throw new InvalidArgumentException('The estimated request would exceed this provider’s daily budget.');
-            }
-        }
+        check_api_budget($db, $providerId, $estimate, $monthlyBudget, $rates['daily_budget_inr']);
         $db->prepare('INSERT INTO api_usage_logs (provider_id,model_id,cost_inr) VALUES (?,?,?)')->execute([$providerId,$modelId,$estimate]);
         $record = ['id' => (int) $db->lastInsertId(), 'rates' => $rates];
         $db->commit();

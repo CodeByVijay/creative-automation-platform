@@ -1,16 +1,19 @@
 <?php
 require_once __DIR__ . '/../includes/script_generation.php';
-require_admin();
+require_once __DIR__ . '/../includes/voiceover.php';
+$admin = require_admin();
 $db = main_database();
 $loadedDraft = null;
 $draftId = filter_input(INPUT_GET, 'draft', FILTER_VALIDATE_INT);
 $versionId = filter_input(INPUT_GET, 'version', FILTER_VALIDATE_INT);
 if ($draftId) {
-    $query = $db->prepare('SELECT v.content FROM script_versions v JOIN script_drafts d ON d.id=v.draft_id
+    $query = $db->prepare('SELECT v.id, v.content FROM script_versions v JOIN script_drafts d ON d.id=v.draft_id
         WHERE d.id=? AND d.admin_id=? AND (? IS NULL OR v.id=?) ORDER BY v.id DESC LIMIT 1');
     $versionId = $versionId ?: null;
     $query->execute([$draftId, $_SESSION['admin_id'], $versionId, $versionId]);
-    $loadedDraft = json_decode((string) $query->fetchColumn(), true);
+    $loaded = $query->fetch(PDO::FETCH_ASSOC);
+    $loadedDraft = $loaded ? json_decode($loaded['content'], true) : null;
+    $versionId = $loaded ? (int) $loaded['id'] : null;
     if (!$loadedDraft) {
         http_response_code(404);
         exit('Draft not found.');
@@ -37,12 +40,12 @@ $models = $modelQuery->fetchAll(PDO::FETCH_ASSOC);
 $promptQuery = $db->prepare('SELECT id, name, campaign_type, instructions FROM prompt_templates WHERE active = 1 ORDER BY name, id');
 $promptQuery->execute();
 $templates = $promptQuery->fetchAll(PDO::FETCH_ASSOC);
-$voiceQuery = $db->prepare('SELECT v.id, v.name, v.language, v.gender, v.provider_id, v.speed FROM voice_configurations v
-    JOIN api_providers p ON p.id = v.provider_id WHERE v.active = 1 AND p.active = 1 ORDER BY v.name');
-$voiceQuery->execute();
-$voices = $voiceQuery->fetchAll(PDO::FETCH_ASSOC);
-$voiceLanguages = array_unique(array_column($voices, 'language'));
-sort($voiceLanguages);
+$voices = voiceover_choices($db);
+$voiceHistory = $draftId ? voiceover_history($db, (int) $admin['id'], (int) $draftId) : [];
+$scriptQuery = $db->prepare('SELECT v.id,v.draft_id,d.title FROM script_versions v
+    JOIN script_drafts d ON d.id=v.draft_id WHERE d.admin_id=? ORDER BY d.updated_at DESC,d.id DESC,v.id DESC');
+$scriptQuery->execute([$admin['id']]);
+$scriptChoices = $scriptQuery->fetchAll(PDO::FETCH_ASSOC);
 $products = [];
 $source = product_source($db);
 if (!empty($source['active'])) {
@@ -382,104 +385,7 @@ include __DIR__ . '/../includes/header.php';
             </div>
         </section>
 
-        <!-- STEP 3: Voiceover -->
-        <section class="co-card co-step-panel d-none" data-step-panel="3">
-            <div class="co-card-header">
-                <div>
-                    <h2 class="h6 fw-bold mb-0">Step 3 — AI Voiceover</h2>
-                    <small class="text-muted">Choose a voice profile, adjust pacing, and preview audio</small>
-                </div>
-                <span class="co-badge co-badge-sky">Est. Cost: &#8377;0.00</span>
-            </div>
-            <div class="co-card-body">
-                <div class="row g-3 mb-3">
-                    <div class="col-12 col-md-4">
-                        <label class="form-label small fw-semibold" for="voiceProvider">Voice Provider</label>
-                        <select class="form-select" id="voiceProvider">
-                            <option value="">Select provider</option>
-                            <?php foreach ($providers as $provider): ?>
-                                <?php if ($provider['service_type'] === 'tts'): ?>
-                                    <option value="<?= (int) $provider['id'] ?>"><?= e($provider['name']) ?></option>
-                                <?php endif; ?>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-6 col-md-4">
-                        <label class="form-label small fw-semibold" for="voiceGenderFilter">Gender</label>
-                        <select class="form-select" id="voiceGenderFilter">
-                            <option value="all">All Genders</option>
-                            <option value="female">Female</option>
-                            <option value="male">Male</option>
-                            <option value="neutral">Neutral</option>
-                        </select>
-                    </div>
-                    <div class="col-6 col-md-4">
-                        <label class="form-label small fw-semibold" for="voiceLangFilter">Language</label>
-                        <select class="form-select" id="voiceLangFilter">
-                            <option value="all">All Languages</option>
-                            <?php foreach ($voiceLanguages as $language): ?>
-                                <option value="<?= e($language) ?>"><?= e($language) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Voice Selection Cards Area -->
-                <div class="mb-3">
-                    <div class="d-flex align-items-center justify-content-between mb-2">
-                        <span class="small fw-semibold">Available Voices</span>
-                        <a href="<?= e(app_url('libraries/voices.php')) ?>" class="small text-decoration-none">Manage Voice Library</a>
-                    </div>
-                    <?php if ($voices): ?>
-                        <label class="visually-hidden" for="voiceChoice">Select a Voice</label>
-                        <select class="form-select" id="voiceChoice">
-                            <option value="">Select a voice</option>
-                            <?php foreach ($voices as $voice): ?>
-                                <option value="<?= (int) $voice['id'] ?>" data-provider="<?= (int) $voice['provider_id'] ?>" data-gender="<?= e($voice['gender']) ?>" data-language="<?= e($voice['language']) ?>" data-speed="<?= e((string) $voice['speed']) ?>"><?= e($voice['name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    <?php else: ?>
-                        <?php render_empty_state(
-                            'bi-mic', 'No active voices configured', 'Add a voice for an active provider in the Voice Library.',
-                            'Open Voice Library', app_url('libraries/voices.php')
-                        ); ?>
-                    <?php endif; ?>
-                </div>
-
-                <div class="row g-3 mb-3">
-                    <div class="col-12 col-md-6">
-                        <label class="form-label small fw-semibold d-flex justify-content-between" for="voiceSpeed">
-                            <span>Speaking Speed</span><span id="voiceSpeedVal">1.0x</span>
-                        </label>
-                        <input type="range" class="form-range" min="0.1" max="5" step="0.01" value="1.0" id="voiceSpeed">
-                    </div>
-                    <div class="col-12 col-md-6">
-                        <label class="form-label small fw-semibold d-flex justify-content-between" for="voicePitch">
-                            <span>Pitch / Expressiveness</span><span id="voicePitchVal">Default</span>
-                        </label>
-                        <input type="range" class="form-range" min="-5" max="5" step="1" value="0" id="voicePitch">
-                    </div>
-                </div>
-
-                <div class="p-3 rounded-3 border bg-light d-flex flex-wrap align-items-center justify-content-between gap-2">
-                    <div class="d-flex align-items-center gap-2">
-                        <i class="bi bi-soundwave fs-4 text-primary"></i>
-                        <div>
-                            <div class="small fw-semibold">Voiceover Audio Preview</div>
-                            <div class="text-muted" style="font-size: 0.75rem;">Generate audio after finalizing your script</div>
-                        </div>
-                    </div>
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-primary btn-sm co-btn-primary" data-unavailable-action="Voiceover generation">
-                            <i class="bi bi-mic me-1"></i>Generate Voice
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm" data-unavailable-action="Voiceover regeneration" title="Regenerate">
-                            <i class="bi bi-arrow-clockwise"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </section>
+        <?php include __DIR__ . '/../includes/voiceover_panel.php'; ?>
 
         <!-- STEP 4: Scene & Media Selection -->
         <section class="co-card co-step-panel d-none" data-step-panel="4">
@@ -490,6 +396,7 @@ include __DIR__ . '/../includes/header.php';
                 </div>
             </div>
             <div class="co-card-body">
+                <p class="small alert alert-success" id="selectedVoiceoverNote" hidden></p>
                 <ul class="nav nav-pills mb-3 gap-1" role="tablist">
                     <?php foreach (['mediaTabProduct' => 'Product Photos', 'mediaTabUpload' => 'Uploads',
                         'mediaTabStockImg' => 'Stock Images', 'mediaTabStockVid' => 'Stock Videos'] as $tab => $label): ?>
@@ -689,6 +596,7 @@ include __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
+<script defer src="<?= e(asset_url('js/voiceover.js')) ?>"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     var currentStep = 1;
@@ -783,20 +691,11 @@ document.addEventListener('DOMContentLoaded', function () {
         previewCtaBtn.textContent = campaignCta.value.trim();
     });
 
-    var voiceSpeed = document.getElementById('voiceSpeed');
-    var voiceSpeedVal = document.getElementById('voiceSpeedVal');
-    voiceSpeed.addEventListener('input', function () { voiceSpeedVal.textContent = voiceSpeed.value + 'x'; });
-
     var scriptProvider = document.getElementById('scriptProvider');
     var scriptModel = document.getElementById('scriptModel');
     var campaign = document.getElementById('campaignObjective');
     var promptTemplate = document.getElementById('promptTemplate');
     var promptInstructions = document.getElementById('promptInstructions');
-    var voiceProvider = document.getElementById('voiceProvider');
-    var voiceGender = document.getElementById('voiceGenderFilter');
-    var voiceLanguage = document.getElementById('voiceLangFilter');
-    var voiceChoice = document.getElementById('voiceChoice');
-
     function updateChoices(select, matches) {
         if (!select) return;
         Array.from(select.options).slice(1).forEach(function (option) {
@@ -824,37 +723,11 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         showPromptInstructions();
     }
-    function updateVoices() {
-        updateChoices(voiceChoice, function (option) {
-            return (voiceProvider.value === '' || option.provider === voiceProvider.value)
-                && (voiceGender.value === 'all' || option.gender === voiceGender.value)
-                && (voiceLanguage.value === 'all' || option.language === voiceLanguage.value);
-        });
-    }
     scriptProvider.addEventListener('change', updateModels);
     campaign.addEventListener('change', updateTemplates);
     promptTemplate.addEventListener('change', showPromptInstructions);
     updateModels();
     updateTemplates();
-    updateVoices();
-    [voiceProvider, voiceGender, voiceLanguage].forEach(function (filter) {
-        filter.addEventListener('change', updateVoices);
-    });
-    if (voiceChoice) {
-        voiceChoice.addEventListener('change', function () {
-            var option = voiceChoice.selectedOptions[0];
-            if (option && option.dataset.speed) {
-                voiceSpeed.value = option.dataset.speed;
-                voiceSpeed.dispatchEvent(new Event('input'));
-            }
-        });
-    }
-
-    var voicePitch = document.getElementById('voicePitch');
-    var voicePitchVal = document.getElementById('voicePitchVal');
-    voicePitch.addEventListener('input', function () {
-        voicePitchVal.textContent = voicePitch.value === '0' ? 'Default' : (voicePitch.value > 0 ? '+' + voicePitch.value : voicePitch.value);
-    });
 
     var voiceVol = document.getElementById('voiceVol');
     var voiceVolVal = document.getElementById('voiceVolVal');
@@ -938,34 +811,51 @@ document.addEventListener('DOMContentLoaded', function () {
         return scene;
     }
 
-    async function saveDraft(approved) {
+    function draftContent() {
+        var values = {};
+        Object.keys(fields).forEach(function (key) { values[key] = document.getElementById(fields[key]).value; });
+        var products = document.getElementById('productSelection');
+        return {
+            fields: values, script: scriptEditor.value,
+            scenes: Array.from(storyboardList.children).map(sceneValues),
+            products: products ? Array.from(products.selectedOptions).map(function (option) { return option.value; }) : []
+        };
+    }
+
+    function rememberDraft(id) {
+        draftId = id;
+        var url = new URL(window.location.href);
+        url.searchParams.set('draft', id);
+        url.searchParams.delete('version');
+        history.replaceState(null, '', url);
+    }
+
+    async function saveDraft(approved, manualText) {
         saveDraftButton.disabled = true;
         approveBtn.disabled = true;
         try {
-            var values = {};
-            Object.keys(fields).forEach(function (key) { values[key] = document.getElementById(fields[key]).value; });
-            var products = document.getElementById('productSelection');
+            var content = draftContent();
+            if (manualText !== undefined) content.script = manualText;
             var form = new FormData(generationForm);
             form.set('title', campaignName.value);
             form.set('draft_id', draftId || '');
             form.set('approved', approved ? '1' : '0');
-            form.set('content', JSON.stringify({
-                fields: values, script: scriptEditor.value,
-                scenes: Array.from(storyboardList.children).map(sceneValues),
-                products: products ? Array.from(products.selectedOptions).map(function (option) { return option.value; }) : []
-            }));
+            form.set('content', JSON.stringify(content));
             var response = await fetch(<?= json_encode(app_url('videos/save_script.php')) ?>, {method:'POST', body:form});
             var result = await response.json();
-            if (!response.ok) throw new Error(result.error || 'Could not save the draft.');
-            draftId = result.id;
-            var url = new URL(window.location.href);
-            url.searchParams.set('draft', draftId);
-            url.searchParams.delete('version');
-            history.replaceState(null, '', url);
+            if (!response.ok || !result.id) throw new Error(result.error || 'Could not save the draft.');
+            rememberDraft(result.id);
+            if (manualText !== undefined) {
+                scriptEditor.value = manualText;
+                updateScriptEstimate();
+            }
             setApproved(approved);
             showGenerationStatus(approved ? 'Approved version saved.' : 'Draft saved to Script History.', 'success');
+            document.dispatchEvent(new CustomEvent('studio:script-saved', {detail: result}));
+            return result;
         } catch (error) {
             showGenerationStatus('Could not save this draft. Check your session and script.', 'danger');
+            return null;
         } finally {
             saveDraftButton.disabled = false;
             approveBtn.disabled = false;
@@ -990,6 +880,24 @@ document.addEventListener('DOMContentLoaded', function () {
         setApproved(Boolean(savedDraft.approved));
         goToStep(2);
     }
+    var openVoiceStep = new URLSearchParams(window.location.search).get('step') === '3';
+    if (openVoiceStep) goToStep(3);
+    initStudioVoiceover({
+        choices: <?= json_encode($voices, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+        history: <?= json_encode($voiceHistory, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+        languages: <?= json_encode(sarvam_languages(), JSON_HEX_TAG) ?>,
+        defaultVoice: <?= (int) ($defaults['default_tts_voice'] ?? 0) ?>,
+        version: <?= (int) $versionId ?>,
+        getDraftId: function () { return draftId; },
+        rememberDraft: rememberDraft,
+        saveDraft: saveDraft,
+        draftContent: draftContent,
+        scriptEditor: scriptEditor,
+        duration: videoDuration,
+        campaignName: campaignName,
+        csrf: new FormData(generationForm).get('csrf_token')
+    });
+
     saveDraftButton.addEventListener('click', function () { saveDraft(false); });
     storyboardList.addEventListener('click', function (event) {
         var button = event.target.closest('[data-regenerate-scene]');

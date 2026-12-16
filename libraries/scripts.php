@@ -22,7 +22,10 @@ include __DIR__ . '/../includes/header.php';
     <article class="co-card mb-3">
         <div class="co-card-header flex-wrap gap-2">
             <h2 class="h6 mb-0 text-break"><?= e($latest['title']) ?> · <?= $latest['approved'] ? 'Approved' : 'Draft' ?></h2>
-            <a class="btn btn-outline-primary" href="<?= e(app_url('videos/create.php?draft=' . $id)) ?>">Reopen</a>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-primary" href="<?= e(app_url('videos/create.php?draft=' . $id)) ?>">Reopen</a>
+                <a class="btn btn-outline-secondary" href="<?= e(app_url('videos/create.php?draft=' . $id . '&step=3')) ?>">Voiceover</a>
+            </div>
         </div>
         <details class="co-card-body">
             <summary class="co-settings-summary">Version History (<?= count($versions) ?>)</summary>

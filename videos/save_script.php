@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/../includes/settings.php';
+require_once __DIR__ . '/../includes/script_drafts.php';
 $admin = require_admin();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -29,14 +29,13 @@ try {
         if (!$check->fetchColumn()) throw new InvalidArgumentException('Draft not found.');
         $db->prepare('UPDATE script_drafts SET title=?, approved=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$title,$approved,$id]);
     } else {
-        $db->prepare('INSERT INTO script_drafts (admin_id,title,approved) VALUES (?,?,?)')->execute([$admin['id'],$title,$approved]);
-        $id = (int) $db->lastInsertId();
+        $id = insert_script_draft($db, (int) $admin['id'], $title, $approved);
     }
-    $db->prepare('INSERT INTO script_versions (draft_id,content) VALUES (?,?)')
-        ->execute([$id,json_encode($content, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)]);
+    $versionId = insert_script_version($db, $id, $content);
     $db->commit();
-    echo json_encode(['id'=>$id]);
+    echo json_encode(['id' => $id, 'version_id' => $versionId]);
 } catch (Throwable $error) {
     if ($db->inTransaction()) $db->rollBack();
+    http_response_code($error instanceof InvalidArgumentException ? 422 : 503);
     echo json_encode(['error'=>settings_error($error)]);
 }

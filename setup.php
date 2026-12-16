@@ -9,7 +9,7 @@ require_once __DIR__ . '/includes/auth.php';
 $requiredTables = [
     'activity_logs', 'admin_users', 'ai_models', 'api_providers', 'api_usage_logs',
     'app_settings', 'brand_settings', 'login_attempts', 'product_source_config',
-    'prompt_templates', 'script_drafts', 'script_versions', 'voice_configurations',
+    'prompt_templates', 'script_drafts', 'script_versions', 'voice_configurations', 'voiceover_generations',
 ];
 $requiredExtensions = ['pdo_mysql', 'curl', 'sodium', 'mbstring', 'session', 'openssl'];
 

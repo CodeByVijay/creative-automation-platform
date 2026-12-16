@@ -1,5 +1,15 @@
 # Agent Handover
 
+## Phase 3.2 — AI Voiceover and Sarvam AI
+
+- Apply [database/upgrade_3_2.sql](../database/upgrade_3_2.sql) to an existing Phase 3.1 Studio database before publishing the files. Use [database/schema.sql](../database/schema.sql) on fresh installs. `setup.php` checks for the new history table. Keep the private key, provider records and voiceover storage with backups. The [README configuration and test steps](../README.md#phase-32-voiceover) cover both paths.
+- `videos/create.php`, `includes/voiceover_panel.php`, `assets/js/voiceover.js` and `libraries/scripts.php` integrate the wizard and script history. The campaign is the existing script draft. Voiceover edits and regenerated versions are saved with the audio record.
+- `videos/voiceover.php` validates and binds a server-side quote to a single-use approval, reserves budget, calls the configured provider once, and settles the attempt. `includes/voiceover.php`, `includes/api_budget.php` and `includes/script_drafts.php` share the data-handling logic. `includes/script_generation.php` and `videos/save_script.php` reuse that logic in their existing flows.
+- `integrations/sarvam_tts.php` handles the verified Sarvam-compatible REST contract. `includes/sarvam_config.php`, `settings/api_provider.php` and `libraries/voices.php` configure supported profiles and options. Enablement only saves configuration. `settings/api_usage.php` shows cost status and sanitized diagnostic codes.
+- `includes/voiceover_audio.php` validates and writes audio under `storage/voiceovers/`. `videos/voiceover_audio.php` authorizes each playback, seek and download. The physical storage is project-local per the hosting architecture. Apache denies its direct URL. Each successful full clip can be selected for the existing campaign’s next step.
+- The adapter supports the documented Bulbul v3 and v4 Flash REST models and one request per clip. WAV supports verification without FFprobe, and MP3 requires FFprobe. Successful audio and previews are retained in private storage. Sarvam’s response provides audio and request ID, so per-request invoiced cost requires a provider account check.
+- Mock verification covered both installation paths, PHP 8.3.36, budget and storage failure handling, and browser workflows at all required widths. The Auvryn adapter stayed intact. See [Development Progress](DEVELOPMENT_PROGRESS.md) for results. The next phase can persist media selections and align them to the approved storyboard and selected voiceover before FFmpeg rendering.
+
 ## Script Generation Diagnostics & Usage Reconciliation
 
 - `videos/generate_script.php` now reconciles `api_usage_logs` on failures via `fail_script_usage()`: confirmed HTTP/network rejections become `status = 'failed'` (`cost_inr = 0`, `tokens = NULL`), and timeouts/unreadable responses become `status = 'uncertain'` (`tokens = NULL`). Budget queries in `includes/script_generation.php` and `settings/api_usage.php` exclude `status = 'failed'`.

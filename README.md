@@ -1,12 +1,32 @@
 # CreativeOps Studio
 
-CreativeOps Studio is a private, mobile-first Core PHP workspace for marketing videos. Phase 3.1 adds AI scripts and editable storyboards to the campaign wizard. The workspace also includes administrator authentication, a read-only catalog, and saved provider, model and prompt configuration.
+CreativeOps Studio is a private, mobile-first Core PHP workspace for marketing videos. The campaign wizard supports AI scripts, editable storyboards, and Phase 3.2 voiceover generation from saved or manual narration. The workspace also includes administrator authentication, a read-only catalog, and saved provider, model and prompt configuration.
 
 ## Requirements
 
 - Apache over HTTPS (with `AllowOverride All` / `.htaccess` enabled) and an actively supported PHP 8.x (8.3+) hosting runtime with PDO MySQL, cURL, Sodium, mbstring, sessions and OpenSSL/DNS functions. The application also retains PHP 7.3 syntax compatibility.
 - MySQL 8.x or MariaDB 10.11. Use a dedicated Studio database and a separate read-only product account.
 - Bootstrap 5.3.3, Bootstrap Icons 1.11.3 and jQuery 3.7.1 are bundled locally.
+
+## Phase 3.2 voiceover
+
+### Upgrade an existing installation
+
+1. Back up the Studio database, `config/private.php`, and private `storage/`. Keep the existing encryption key with the backup.
+2. Select the **Studio database** in phpMyAdmin and import [database/upgrade_3_2.sql](database/upgrade_3_2.sql) before publishing the PHP files. Older installs need the [Phase 3.1 configuration](database/upgrade_3_1.sql) and [script history](database/upgrade_3_1_history.sql) upgrades first. Fresh installs use `database/schema.sql`.
+3. If you grant table-level permissions, give the Studio web account `SELECT`, `INSERT`, and `UPDATE` on `voiceover_generations`. Ensure the PHP account can write project-local `storage/`.
+4. Verify PHP 8.3+ and database connectivity through the deployed HTTPS site. Verify Apache returns HTTP 403 for `/storage/.htaccess`, `/config/private.php`, and `/database/upgrade_3_2.sql` relative to the application URL. The voiceover subdirectory is created on the first approved request.
+
+### Configure and test Sarvam
+
+1. Open **Settings → API Configuration → Sarvam AI → Configure**, or use **Add Provider → Sarvam AI** if you need a new account. Apply the Sarvam preset on the edit page to set the protocol on an upgraded installation. Enter your subscription key and enable the provider. Review **Advanced Settings** for the `/text-to-speech` path, the Sarvam-compatible REST protocol, the `api-subscription-key` header, and an optional daily budget.
+2. Open **Voice Library → Add Voice** and choose the enabled provider. Use **Shubh · Hinglish Ads** for code-mixed narration, **Ritu · Hindi Customer Care** for Hindi, or **Simran · English Sales** for English. The library also includes a female Hinglish preset. Save one row per model, speaker and language combination. To use Bulbul v3, select that model and copy a short speaker ID such as `ritu` from its catalog.
+3. In **Advanced Settings**, review the preset rate of ₹2 per 1,000 characters for Bulbul v4 Flash pay-as-you-go, WAV at 44.1 kHz, character limit, and preview sample. Adjust pricing to the actual account tier and model. An explicit voice price takes priority over a provider fallback priced in `per 1K chars`. Configure both pitch or temperature limits to offer that control in the wizard. Choose **Use this provider, model and voice as the wizard default** on the preferred profile. [Sarvam REST reference](https://docs.sarvam.ai/api-reference/text-to-speech/convert) · [Voice selection guide](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/how-to/change-the-speaker-voice) · [Sarvam pricing](https://docs.sarvam.ai/api/getting-started/pricing)
+4. In **Settings → General Settings**, confirm the monthly API budget and default video duration. Open **Create Video → Voiceover**. Enter manual text, or select **Saved script**, choose a version, and press **Load**. You can also open a campaign directly from **Script History → Voiceover**. Edit the narration as needed.
+5. Choose **Preview Voice**, review the displayed character count and calculated estimate, and confirm the request once. Play the short clip. Choose **Generate Voiceover**, review and confirm its separate estimate, then play or download the full clip. **Select Voiceover** makes the clip available to the campaign’s next step. **Regenerate** loads a previous attempt’s text and controls so you can make a new version.
+6. Open **Settings → API Usage & Costs** to check the separate preview and voiceover entries. A 525-character request at ₹2 per 1,000 characters estimates ₹1.05. Studio calculates these amounts from submitted Unicode characters. Use the provider account to verify invoiced charges.
+
+WAV works on shared hosts with PHP alone. Studio uses FFprobe when available and requires it for MP3 duration verification. The adapter sends one REST request per approval, up to the configured character limit and Sarvam’s 2,500-character REST ceiling. Application storage remains in project-local `storage/voiceovers/`, protected from HTTP by Apache. The authenticated audio endpoint serves playable ranges and downloads to the owning administrator.
 
 ## Fresh Installation (cPanel / Standard Shared Hosting)
 

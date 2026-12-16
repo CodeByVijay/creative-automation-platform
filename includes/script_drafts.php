@@ -1,0 +1,16 @@
+<?php
+require_once __DIR__ . '/settings.php';
+
+function insert_script_draft(PDO $db, int $adminId, string $title, int $approved): int
+{
+    $db->prepare('INSERT INTO script_drafts (admin_id,title,approved) VALUES (?,?,?)')
+        ->execute([$adminId, $title, $approved]);
+    return (int) $db->lastInsertId();
+}
+
+function insert_script_version(PDO $db, int $draftId, array $content): int
+{
+    $db->prepare('INSERT INTO script_versions (draft_id,content) VALUES (?,?)')
+        ->execute([$draftId, json_encode($content, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)]);
+    return (int) $db->lastInsertId();
+}

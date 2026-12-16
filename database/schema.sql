@@ -1,5 +1,5 @@
 -- Import into a new, empty CreativeOps database selected by the operator.
--- MySQL 8.x or MariaDB 10.11 / InnoDB. Schema and initial values through Phase 3.1.
+-- MySQL 8.x or MariaDB 10.11 / InnoDB. Schema and initial values through Phase 3.2.
 CREATE TABLE admin_users (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
@@ -31,6 +31,7 @@ CREATE TABLE api_providers (
     base_url VARCHAR(512) NOT NULL DEFAULT '',
     endpoint VARCHAR(255) NOT NULL DEFAULT '',
     chat_protocol VARCHAR(20) NOT NULL DEFAULT '',
+    tts_protocol VARCHAR(20) NOT NULL DEFAULT '',
     models_endpoint VARCHAR(255) NOT NULL DEFAULT '',
     video_endpoint VARCHAR(255) NOT NULL DEFAULT '',
     auth_method VARCHAR(12) NOT NULL,
@@ -82,6 +83,7 @@ CREATE TABLE voice_configurations (
     sample_rate INT UNSIGNED NULL,
     output_format VARCHAR(12) NOT NULL DEFAULT '',
     inr_per_thousand_chars DECIMAL(14,6) UNSIGNED NULL,
+    tts_settings JSON NULL,
     active TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -158,7 +160,7 @@ INSERT INTO app_settings (setting_key, setting_value) VALUES
     ('video_width', '1080'), ('video_height', '1920'), ('timezone', 'Asia/Kolkata'),
     ('simultaneous_renders', '1'), ('render_schedule', 'nighttime'),
     ('render_start', '01:00'), ('render_end', '05:00'), ('temp_retention_hours', '24'),
-    ('media_source', 'catalog_and_stock'), ('media_cache_days', '7');
+    ('media_source', 'catalog_and_stock'), ('media_cache_days', '7'), ('default_tts_voice', '');
 INSERT INTO brand_settings (id) VALUES (1);
 INSERT INTO api_providers (name, service_type, base_url, endpoint, chat_protocol, models_endpoint, video_endpoint, auth_method, auth_name) VALUES
     ('Auvryn Claude', 'script', 'https://auvryn.online/api/v1', '/chat/completions', 'openai_chat', '/models', '', 'bearer', ''),
@@ -184,7 +186,7 @@ CREATE TABLE IF NOT EXISTS script_versions (
 CREATE TABLE IF NOT EXISTS api_usage_logs (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  provider_id INT UNSIGNED NOT NULL,
- model_id INT UNSIGNED NOT NULL,
+ model_id INT UNSIGNED NULL,
  cost_inr DECIMAL(18,8) UNSIGNED NOT NULL,
  status VARCHAR(20) NOT NULL DEFAULT 'reserved',
  prompt_tokens INT UNSIGNED NULL,
@@ -192,3 +194,41 @@ CREATE TABLE IF NOT EXISTS api_usage_logs (
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  INDEX (created_at,provider_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+UPDATE api_providers SET tts_protocol = 'sarvam_rest', price_unit = 'per 1K chars'
+    WHERE service_type = 'tts' AND name = 'Sarvam AI';
+
+CREATE TABLE IF NOT EXISTS voiceover_generations (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    admin_id INT UNSIGNED NOT NULL,
+    draft_id INT UNSIGNED NULL,
+    script_version_id INT UNSIGNED NULL,
+    usage_id BIGINT UNSIGNED NOT NULL UNIQUE,
+    voice_id INT UNSIGNED NOT NULL,
+    provider_name VARCHAR(100) NOT NULL,
+    voice_name VARCHAR(100) NOT NULL,
+    model_code VARCHAR(160) NOT NULL,
+    voice_code VARCHAR(160) NOT NULL,
+    language VARCHAR(35) NOT NULL,
+    kind ENUM('preview', 'voiceover') NOT NULL,
+    narration TEXT NOT NULL,
+    parameters JSON NOT NULL,
+    character_count SMALLINT UNSIGNED NOT NULL,
+    target_seconds TINYINT UNSIGNED NOT NULL,
+    estimated_cost_inr DECIMAL(18,8) UNSIGNED NOT NULL,
+    status ENUM('pending', 'ready', 'failed') NOT NULL DEFAULT 'pending',
+    provider_request_id VARCHAR(120) NULL,
+    diagnostic VARCHAR(160) NULL,
+    audio_file VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NULL UNIQUE,
+    audio_format VARCHAR(12) NULL,
+    audio_bytes INT UNSIGNED NULL,
+    duration_seconds DECIMAL(10,3) UNSIGNED NULL,
+    selected TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX (draft_id, admin_id, kind, id),
+    INDEX (admin_id, status, created_at),
+    FOREIGN KEY (admin_id) REFERENCES admin_users(id),
+    FOREIGN KEY (draft_id) REFERENCES script_drafts(id),
+    FOREIGN KEY (script_version_id) REFERENCES script_versions(id),
+    FOREIGN KEY (usage_id) REFERENCES api_usage_logs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

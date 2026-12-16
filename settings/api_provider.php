@@ -5,6 +5,7 @@ $db = main_database();
 $services = ['script' => 'Scripts & Storyboards', 'tts' => 'Text-to-Speech', 'stock' => 'Stock Media'];
 $authMethods = ['header' => 'API key header', 'bearer' => 'Bearer token', 'query' => 'Query parameter', 'none' => 'No authentication'];
 $chatProtocols = ['' => 'Not configured', 'openai_chat' => 'OpenAI-compatible chat'];
+$ttsProtocols = ['' => 'Not configured', 'sarvam_rest' => 'Sarvam-compatible REST'];
 $presets = [
     'auvryn' => [
         'label' => 'Auvryn Claude — AI Script Generation',
@@ -27,12 +28,13 @@ $presets = [
         'service_type' => 'tts',
         'base_url' => 'https://api.sarvam.ai',
         'endpoint' => '/text-to-speech',
+        'tts_protocol' => 'sarvam_rest',
         'video_endpoint' => '',
         'auth_method' => 'header',
         'auth_name' => 'api-subscription-key',
         'timeout_seconds' => 30,
         'price_unit' => 'per 1K chars',
-        'hint' => 'Sarvam AI endpoint and subscription header are prefilled. Enter your API key to enable.',
+        'hint' => 'Sarvam AI endpoint and subscription header are prefilled. Enter your API key, enable the provider, then configure a model and voice in the Voice Library.',
     ],
     'pixabay' => [
         'label' => 'Pixabay — Stock Images and Videos',
@@ -67,7 +69,7 @@ $error = '';
 $id = $_SERVER['REQUEST_METHOD'] === 'POST' ? 0 : record_id();
 $provider = [
     'name' => '', 'service_type' => 'script', 'base_url' => '', 'endpoint' => '', 'video_endpoint' => '',
-    'chat_protocol' => '', 'models_endpoint' => '', 'auth_method' => 'header', 'auth_name' => '', 'timeout_seconds' => 30, 'price_inr' => '',
+    'chat_protocol' => '', 'tts_protocol' => '', 'models_endpoint' => '', 'auth_method' => 'header', 'auth_name' => '', 'timeout_seconds' => 30, 'price_inr' => '',
     'price_unit' => '', 'daily_budget_inr' => '', 'active' => 0, 'has_key' => 0, 'has_headers' => 0,
 ];
 
@@ -78,6 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = setting_text('name', 'Provider name', 100);
         $service = setting_choice('service_type', 'service type', $services);
         $chatProtocol = $service === 'script' ? setting_choice('chat_protocol', 'script protocol', $chatProtocols) : '';
+        $ttsProtocol = $service === 'tts' ? setting_choice('tts_protocol', 'voice protocol', $ttsProtocols) : '';
         $method = setting_choice('auth_method', 'authentication method', $authMethods);
         $active = checked_setting('active');
         $apiKey = post_value('api_key');
@@ -117,7 +120,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($modelsEndpoint !== '' && rtrim($modelsEndpoint, '/') === rtrim($endpoint, '/')) {
             throw new InvalidArgumentException('The model list path must be separate from the generation endpoint.');
         }
-        $usesAdapter = $chatProtocol !== '' || $modelsEndpoint !== '';
+        if ($ttsProtocol !== '' && ($endpoint === '' || $method === 'query')) {
+            throw new InvalidArgumentException('Set a voice endpoint and choose header, Bearer, or no authentication.');
+        }
+        $usesAdapter = $chatProtocol !== '' || $modelsEndpoint !== '' || $ttsProtocol !== '';
         if ($usesAdapter && $method === 'header' && !chat_header_allowed($authName)) {
             throw new InvalidArgumentException('Use Bearer token or enter a supported API key header name.');
         }
@@ -171,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $values = [
             'name' => $name, 'service_type' => $service, 'base_url' => $baseUrl,
-            'endpoint' => $endpoint, 'chat_protocol' => $chatProtocol, 'models_endpoint' => $modelsEndpoint, 'video_endpoint' => $videoEndpoint, 'auth_method' => $method,
+            'endpoint' => $endpoint, 'chat_protocol' => $chatProtocol, 'tts_protocol' => $ttsProtocol, 'models_endpoint' => $modelsEndpoint, 'video_endpoint' => $videoEndpoint, 'auth_method' => $method,
             'auth_name' => $authName, 'api_key' => $savedKey, 'headers' => $savedHeaders,
             'timeout_seconds' => setting_integer('timeout_seconds', 'Request timeout', 1, 120),
             'price_inr' => setting_decimal('price_inr', 'Price', 0, 99999999, 6),
@@ -184,13 +190,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $changed = changed_fields($previous, $values);
         if (!$id) {
-            $save = $db->prepare('INSERT INTO api_providers (name, service_type, base_url, endpoint, chat_protocol, models_endpoint, video_endpoint, auth_method,
+            $save = $db->prepare('INSERT INTO api_providers (name, service_type, base_url, endpoint, chat_protocol, tts_protocol, models_endpoint, video_endpoint, auth_method,
                 auth_name, api_key, headers, timeout_seconds, price_inr, price_unit, daily_budget_inr, active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $save->execute(array_values($values));
             $savedId = (int) $db->lastInsertId();
         } elseif ($changed) {
-            $save = $db->prepare('UPDATE api_providers SET name = ?, service_type = ?, base_url = ?, endpoint = ?, chat_protocol = ?, models_endpoint = ?, video_endpoint = ?,
+            $save = $db->prepare('UPDATE api_providers SET name = ?, service_type = ?, base_url = ?, endpoint = ?, chat_protocol = ?, tts_protocol = ?, models_endpoint = ?, video_endpoint = ?,
                 auth_method = ?, auth_name = ?, api_key = ?, headers = ?, timeout_seconds = ?, price_inr = ?, price_unit = ?,
                 daily_budget_inr = ?, active = ? WHERE id = ?');
             $save->execute(array_merge(array_values($values), [$id]));
@@ -215,7 +221,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 if ($id) {
-    $query = $db->prepare('SELECT name, service_type, base_url, endpoint, chat_protocol, models_endpoint, video_endpoint, auth_method, auth_name, timeout_seconds,
+    $query = $db->prepare('SELECT name, service_type, base_url, endpoint, chat_protocol, tts_protocol, models_endpoint, video_endpoint, auth_method, auth_name, timeout_seconds,
         price_inr, price_unit, daily_budget_inr, active, api_key IS NOT NULL AS has_key, headers IS NOT NULL AS has_headers
         FROM api_providers WHERE id = ?');
     $query->execute([$id]);
@@ -247,6 +253,9 @@ if ($error !== '') {
     }
     if (isset($chatProtocols[post_value('chat_protocol')])) {
         $provider['chat_protocol'] = post_value('chat_protocol');
+    }
+    if (isset($ttsProtocols[post_value('tts_protocol')])) {
+        $provider['tts_protocol'] = post_value('tts_protocol');
     }
     $provider['active'] = checked_setting('active');
 }
@@ -317,7 +326,7 @@ settings_alert($error);
                 <summary class="co-settings-summary fw-semibold small">Advanced Settings</summary>
                 <div class="row g-3 mt-1">
                     <?php
-                    settings_input('endpoint', 'Endpoint Path', $provider['endpoint'], 'text', 'maxlength="255" placeholder="/chat/completions"', 'Required for chat generation. Use a path relative to the API URL.');
+                    settings_input('endpoint', 'Endpoint Path', $provider['endpoint'], 'text', 'maxlength="255" placeholder="/chat/completions"', 'Use a path relative to the API URL.');
                     ?>
                     <div class="col-12" id="scriptSettings">
                         <div class="row g-3">
@@ -326,6 +335,11 @@ settings_alert($error);
                             settings_input('models_endpoint', 'Model List Path (Optional)', $provider['models_endpoint'], 'text',
                                 'maxlength="255" placeholder="/models"', 'Read-only path for an OpenAI-compatible model list.');
                             ?>
+                        </div>
+                    </div>
+                    <div class="col-12" id="ttsSettings">
+                        <div class="row g-3">
+                            <?php settings_select('tts_protocol', 'Voice Protocol', $provider['tts_protocol'], $ttsProtocols); ?>
                         </div>
                     </div>
                     <div class="col-12 col-sm-6" id="stockSettings">
@@ -358,7 +372,7 @@ settings_alert($error);
     </div>
 </div>
 <script>
-(function () {
+document.addEventListener('DOMContentLoaded', function () {
     var presets = <?= json_encode($presets, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     var editing = <?= $id ? 'true' : 'false' ?>;
     var presetSelect = document.getElementById('providerPreset');
@@ -371,6 +385,8 @@ settings_alert($error);
     var protocol = document.getElementById('chat_protocol');
     var modelsEndpoint = document.getElementById('models_endpoint');
     var scriptSettings = document.getElementById('scriptSettings');
+    var voiceProtocol = document.getElementById('tts_protocol');
+    var ttsSettings = document.getElementById('ttsSettings');
     var stockSettings = document.getElementById('stockSettings');
     var videoEndpoint = document.getElementById('video_endpoint');
 
@@ -380,6 +396,8 @@ settings_alert($error);
         scriptSettings.hidden = service.value !== 'script';
         protocol.disabled = scriptSettings.hidden;
         modelsEndpoint.disabled = scriptSettings.hidden;
+        ttsSettings.hidden = service.value !== 'tts';
+        voiceProtocol.disabled = ttsSettings.hidden;
         stockSettings.hidden = service.value !== 'stock';
         videoEndpoint.disabled = stockSettings.hidden;
         key.parentElement.hidden = noAuth;
@@ -390,7 +408,7 @@ settings_alert($error);
 
     if (presetSelect) {
         var defaultPresetHint = presetHint ? presetHint.textContent : '';
-        presetSelect.addEventListener('change', function () {
+        function applyPreset() {
             var p = presets[presetSelect.value];
             if (presetEdit) presetEdit.hidden = !p || !p.edit_url;
             if (!p) {
@@ -405,6 +423,7 @@ settings_alert($error);
             document.getElementById('base_url').value = p.base_url;
             document.getElementById('endpoint').value = p.endpoint;
             document.getElementById('video_endpoint').value = p.video_endpoint;
+            voiceProtocol.value = p.tts_protocol || '';
             protocol.value = p.chat_protocol || '';
             modelsEndpoint.value = p.models_endpoint || '';
             auth.value = p.auth_method;
@@ -415,20 +434,22 @@ settings_alert($error);
             document.getElementById('headers').value = '';
             presetHint.textContent = p.hint;
             if (window.jQuery) {
-                [service, protocol, auth].forEach(function (el) {
+                [service, protocol, voiceProtocol, auth].forEach(function (el) {
                     if (window.jQuery(el).data('select2')) {
                         window.jQuery(el).trigger('change.select2');
                     }
                 });
             }
             updateFields();
-        });
+        }
+        if (window.jQuery) window.jQuery(presetSelect).on('change', applyPreset);
+        else presetSelect.addEventListener('change', applyPreset);
     }
 
-    service.addEventListener('change', updateFields);
-    auth.addEventListener('change', updateFields);
+    if (window.jQuery) window.jQuery([service, auth]).on('change', updateFields);
+    else [service, auth].forEach(el => el.addEventListener('change', updateFields));
     updateFields();
-})();
+});
 </script>
 <script defer src="<?= e(asset_url('js/model-discovery.js')) ?>"></script>
 <?php include __DIR__ . '/../includes/footer.php'; ?>
