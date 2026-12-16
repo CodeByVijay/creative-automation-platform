@@ -13,6 +13,7 @@
 
         var state = {
             source: 'ai',
+            stage: 'brief',
             lang: cfg.defaultLang || 'en',
             duration: Number(cfg.defaultDuration) || 35,
             goal: 'product_promotion',
@@ -386,7 +387,7 @@
             el.manualScript.addEventListener('input', function () {
                 var txt = el.manualScript.value;
                 if (el.manualCharCount) el.manualCharCount.textContent = String(txt.length);
-                if (el.manualEstDuration) el.manualEstDuration.textContent = estimateSeconds(txt) + 's';
+                if (el.manualEstDuration) el.manualEstDuration.textContent = cfg.estimateNarration(txt, state.lang, state.duration) + 's';
             });
         }
 
@@ -438,81 +439,72 @@
             });
         }
 
-        /* Sync Auto Brief -> Manual Studio fields (preserves everything) */
+        function briefFields() {
+            return {
+                campaign_name: el.campaignName.value, campaign_objective: el.campaignIdea.value,
+                campaign_type: state.goal, target_audience: el.audience.value, language: state.lang,
+                duration: el.customDuration.value, aspect_ratio: state.ratio, tone: el.tone.value,
+                call_to_action: el.cta.value, additional_instructions: el.notes.value,
+                provider_id: el.aiProvider.value, model_id: el.aiModel.value, template_id: el.aiTemplate.value
+            };
+        }
+
         function syncBriefToManualFields(includeReviewScript) {
-            var ideaText = el.campaignIdea ? el.campaignIdea.value.trim() : '';
-            var nameText = el.campaignName ? el.campaignName.value.trim() : '';
-            var mName = document.getElementById('campaignName');
-            var mGoal = document.getElementById('campaignGoal');
-            var mObj = document.getElementById('campaignObjective');
-            var mAud = document.getElementById('targetAudience');
-            var mLang = document.getElementById('campaignLanguage');
-            var mDur = document.getElementById('videoDuration');
-            var mRatio = document.getElementById('aspectRatio');
-            var mTone = document.getElementById('campaignTone');
-            var mCta = document.getElementById('campaignCta');
-            var mNotes = document.getElementById('campaignNotes');
-            var mProv = document.getElementById('scriptProvider');
-            var mModel = document.getElementById('scriptModel');
-            var mTpl = document.getElementById('promptTemplate');
-            var mScript = document.getElementById('scriptEditor');
+            cfg.applyFields(briefFields());
+            if (includeReviewScript) {
+                document.getElementById('scriptEditor').value = el.reviewScriptEditor.value;
+                cfg.onScriptSyncedToManual(state.approved);
+            }
+        }
 
-            if (mName && (nameText || (ideaText && !mName.value.trim()))) {
-                var nextName = nameText || Array.from(ideaText).slice(0, 80).join('');
-                if (mName.value !== nextName) {
-                    mName.value = nextName;
-                    mName.dispatchEvent(new Event('input'));
-                }
-            }
-            if (mGoal && el.campaignIdea && mGoal.value !== el.campaignIdea.value) {
-                mGoal.value = el.campaignIdea.value;
-                mGoal.dispatchEvent(new Event('input'));
-            }
-            if (mObj) {
-                mObj.value = state.goal;
-                mObj.dispatchEvent(new Event('change'));
-            }
-            if (mAud && el.audience) mAud.value = el.audience.value.trim();
-            if (mLang) mLang.value = state.lang;
-            if (mDur && mDur.value !== String(state.duration)) {
-                mDur.value = String(state.duration);
-                mDur.dispatchEvent(new Event('input'));
-            }
-            if (mRatio && mRatio.value !== state.ratio) {
-                mRatio.value = state.ratio;
-                mRatio.dispatchEvent(new Event('change'));
-            }
-            if (mTone && el.tone) mTone.value = el.tone.value.trim();
-            if (mCta && el.cta && mCta.value !== el.cta.value.trim()) {
-                mCta.value = el.cta.value.trim();
-                mCta.dispatchEvent(new Event('input'));
-            }
-            if (mNotes && el.notes) mNotes.value = el.notes.value.trim();
-
-            if (mProv && el.aiProvider && el.aiProvider.value) {
-                mProv.value = el.aiProvider.value;
-                mProv.dispatchEvent(new Event('change'));
-            }
-            if (mModel && el.aiModel && el.aiModel.value) {
-                mModel.value = el.aiModel.value;
-            }
-            if (mTpl && el.aiTemplate) {
-                mTpl.value = el.aiTemplate.value;
-                mTpl.dispatchEvent(new Event('change'));
-            }
-
-            if (includeReviewScript && mScript && el.reviewScriptEditor) {
-                var reviewTxt = el.reviewScriptEditor.value;
-                if (reviewTxt.trim()) {
-                    mScript.value = reviewTxt;
-                    if (cfg.onScriptSyncedToManual) cfg.onScriptSyncedToManual(state.approved);
-                }
-            }
+        function restoreDraft(content, approved) {
+            var fields = content.fields;
+            var workflow = content.workflow || {};
+            el.campaignName.value = fields.campaign_name || '';
+            el.campaignIdea.value = fields.campaign_objective || '';
+            el.campaignIdea.dispatchEvent(new Event('input'));
+            el.audience.value = fields.target_audience || '';
+            el.tone.value = fields.tone || '';
+            el.cta.value = fields.call_to_action || '';
+            el.notes.value = fields.additional_instructions || '';
+            state.goal = fields.campaign_type || state.goal;
+            state.lang = fields.language || state.lang;
+            state.ratio = fields.aspect_ratio || state.ratio;
+            document.querySelectorAll('#autoGoalCards [data-goal-value]').forEach(card => {
+                card.classList.toggle('is-selected', card.dataset.goalValue === state.goal);
+            });
+            document.querySelectorAll('#autoLanguageChips [data-lang-value]').forEach(chip => {
+                chip.classList.toggle('is-active', chip.dataset.langValue === state.lang);
+            });
+            document.querySelectorAll('#autoRatioCards [data-ratio-value]').forEach(card => {
+                card.classList.toggle('is-selected', card.dataset.ratioValue === state.ratio);
+            });
+            el.customDuration.value = fields.duration ?? state.duration;
+            setDuration(el.customDuration.value, true);
+            el.aiProvider.value = fields.provider_id || '';
+            filterAiModels();
+            el.aiModel.value = fields.model_id || '';
+            el.aiModel.dispatchEvent(new Event('change'));
+            if (window.jQuery) window.jQuery(el.aiProvider).trigger('change.select2');
+            el.aiTemplate.value = fields.template_id || '';
+            if (window.jQuery) window.jQuery(el.aiTemplate).trigger('change.select2');
+            el.manualScript.value = workflow.manual_script || (workflow.source === 'manual' ? content.script : '');
+            el.manualScript.dispatchEvent(new Event('input'));
+            el.savedSelect.value = workflow.saved_version || '';
+            if (window.jQuery) window.jQuery(el.savedSelect).trigger('change.select2');
+            renderSavedScriptPreview(el.savedSelect.value);
+            el.reviewScriptEditor.value = content.script;
+            state.stage = workflow.auto_stage || (content.script.trim() ? 'review' : 'brief');
+            state.approved = approved;
+            state.lastSavedApprovedText = approved ? content.script : '';
+            state.reapprovalRequired = Boolean(workflow.reapproval_required && !approved);
+            setScriptSource(workflow.source || 'ai');
         }
 
         function loadScriptIntoReview(text, versionLabel, markApproved) {
             if (!el.reviewScriptEditor) return;
             el.reviewScriptEditor.value = text || '';
+            state.stage = 'review';
             state.versionLabel = versionLabel || 'Working Draft';
             state.approved = Boolean(markApproved);
             state.reapprovalRequired = false;
@@ -522,7 +514,8 @@
             }
             showAlert(el.statusNotice, '', '');
             showAlert(el.reviewActionStatus, '', '');
-            syncBriefToManualFields(true);
+            document.getElementById('scriptEditor').value = el.reviewScriptEditor.value;
+            cfg.onScriptSyncedToManual(state.approved);
             syncReviewMetadata();
             if (el.reviewPanel) {
                 el.reviewPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -634,6 +627,7 @@
         }
         if (el.reviewEditBriefBtn) {
             el.reviewEditBriefBtn.addEventListener('click', function () {
+                state.stage = 'brief';
                 if (el.briefCard) el.briefCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 if (el.campaignIdea) el.campaignIdea.focus();
             });
@@ -739,5 +733,14 @@
 
         filterAiModels();
         syncReviewMetadata();
+        return {
+            briefFields: briefFields,
+            setSource: setScriptSource,
+            restore: restoreDraft,
+            workflow: () => ({
+                source: state.source, auto_stage: state.stage, manual_script: el.manualScript.value,
+                saved_version: el.savedSelect.value, reapproval_required: state.reapprovalRequired
+            })
+        };
     };
 })();

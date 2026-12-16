@@ -2,22 +2,41 @@
 require_once __DIR__ . '/../includes/script_generation.php';
 require_once __DIR__ . '/../includes/voiceover.php';
 require_once __DIR__ . '/../includes/render_jobs.php';
-$admin = require_admin();
+$draftId = filter_input(INPUT_GET, 'draft', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$versionId = filter_input(INPUT_GET, 'version', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$historicalView = (bool) $versionId;
+$workKey = draft_client_key($_GET['work'] ?? '');
+$admin = require_admin(array_filter(['draft' => $draftId, 'work' => $workKey, 'version' => $versionId]));
 $db = main_database();
-$loadedDraft = null;
-$draftId = filter_input(INPUT_GET, 'draft', FILTER_VALIDATE_INT);
-$versionId = filter_input(INPUT_GET, 'version', FILTER_VALIDATE_INT);
-if ($draftId) {
-    $query = $db->prepare('SELECT v.id, v.content FROM script_versions v JOIN script_drafts d ON d.id=v.draft_id
-        WHERE d.id=? AND d.admin_id=? AND (? IS NULL OR v.id=?) ORDER BY v.id DESC LIMIT 1');
-    $versionId = $versionId ?: null;
-    $query->execute([$draftId, $_SESSION['admin_id'], $versionId, $versionId]);
+$loadedDraft = $savedVersion = null;
+$workingRevision = 0;
+$lastWrite = '';
+$approvalFields = array_flip(['campaign_name', 'campaign_objective', 'duration', 'aspect_ratio', 'language']);
+if ($draftId || $workKey) {
+    $query = $db->prepare('SELECT d.id, d.working_revision, d.working_content, v.id AS version_id, v.content
+        FROM script_drafts d LEFT JOIN script_versions v ON v.id = (
+            SELECT id FROM script_versions WHERE draft_id=d.id AND (? IS NULL OR id=?) ORDER BY id DESC LIMIT 1
+        ) WHERE d.admin_id=? AND ' . ($draftId ? 'd.id=?' : 'd.client_key=?'));
+    $query->execute([$versionId ?: null, $versionId ?: null, $admin['id'], $draftId ?: $workKey]);
     $loaded = $query->fetch(PDO::FETCH_ASSOC);
-    $loadedDraft = $loaded ? json_decode($loaded['content'], true) : null;
-    $versionId = $loaded ? (int) $loaded['id'] : null;
-    if (!$loadedDraft) {
+    if (($draftId && !$loaded) || ($versionId && empty($loaded['version_id']))) {
         http_response_code(404);
         exit('Draft not found.');
+    }
+    if ($loaded) {
+        $draftId = (int) $loaded['id'];
+        $savedVersion = json_decode($loaded['content'] ?? 'null', true);
+        $working = !$versionId ? json_decode($loaded['working_content'] ?? 'null', true) : null;
+        $loadedDraft = $working ?? $savedVersion;
+        $loadedDraft['approved'] = !empty($savedVersion['approved'])
+            && ($loadedDraft['script'] ?? '') === $savedVersion['script']
+            && ($loadedDraft['scenes'] ?? []) == ($savedVersion['scenes'] ?? [])
+            && ($loadedDraft['products'] ?? []) == ($savedVersion['products'] ?? [])
+            && array_intersect_key($loadedDraft['fields'] ?? [], $approvalFields)
+                == array_intersect_key($savedVersion['fields'] ?? [], $approvalFields);
+        $lastWrite = $working['_write'] ?? '';
+        $workingRevision = (int) $loaded['working_revision'];
+        $versionId = (int) $loaded['version_id'];
     }
 }
 $generationToken = new_generation_token();
@@ -125,7 +144,8 @@ if (!empty($source['active'])) {
 
 $requestedMode = $_GET['mode'] ?? '';
 $requestedStepGet = filter_input(INPUT_GET, 'step', FILTER_VALIDATE_INT);
-$initialMode = ($draftId || $requestedStepGet || $requestedMode === 'manual') ? 'manual' : 'auto';
+$initialMode = ($requestedStepGet || $requestedMode === 'manual' || $historicalView) ? 'manual'
+    : ($loadedDraft['workflow']['mode'] ?? ($draftId ? 'manual' : 'auto'));
 
 $goalIcons = [
     'customer_acquisition' => 'bi-person-plus',
@@ -173,6 +193,11 @@ include __DIR__ . '/../includes/header.php';
                 <h2 class="h6 fw-bold mb-0">How would you like to create your video?</h2>
                 <small class="text-muted">Switch between guided AI Auto Create and full Manual Studio anytime</small>
             </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" id="saveCampaignDraft" class="btn btn-outline-primary"><i class="bi bi-save me-1"></i>Save Draft</button>
+            <span id="campaignSaveStatus" class="small" role="status">Unsaved Changes</span>
+            <button type="button" id="saveCampaignCopy" class="btn btn-outline-secondary" hidden>Save as New Campaign</button>
         </div>
         <div class="co-mode-grid" role="tablist" aria-label="Video creation mode">
             <button type="button" class="co-mode-card <?= $initialMode === 'auto' ? 'is-selected' : '' ?>" id="modeAutoBtn" data-mode="auto" role="tab" aria-selected="<?= $initialMode === 'auto' ? 'true' : 'false' ?>">
@@ -1460,6 +1485,7 @@ include __DIR__ . '/../includes/header.php';
 <script defer src="<?= e(asset_url('js/scene-media.js')) ?>"></script>
 <?php include __DIR__ . '/../includes/render_review_modal.php'; ?>
 <script defer src="<?= e(asset_url('js/auto-create.js')) ?>"></script>
+<script defer src="<?= e(asset_url('js/campaign-draft.js')) ?>"></script>
 <script defer src="<?= e(asset_url('js/script-review.js')) ?>"></script>
 <script defer src="<?= e(asset_url('js/render.js')) ?>"></script>
 <script>
@@ -1480,6 +1506,27 @@ document.addEventListener('DOMContentLoaded', function () {
     var autoPanel = document.getElementById('aiAutoCreatePanel');
     var manualWorkspace = document.getElementById('manualStudioWorkspace');
 
+    var autoController;
+    var draftController;
+
+    function switchCreationMode(mode) {
+        if ((mode === 'auto') === !autoPanel.classList.contains('d-none')) return;
+        var wasApproved = approveBtn.getAttribute('aria-pressed') === 'true';
+        var content = draftContent();
+        if (mode === 'manual') {
+            applyDraftFields(content.fields);
+            if (!scriptEditor.value.trim() && content.workflow.source === 'manual') {
+                scriptEditor.value = content.workflow.manual_script;
+                refreshScriptQuality();
+            }
+        } else {
+            autoController.restore(content, wasApproved);
+        }
+        setCreationMode(mode);
+        setApproved(wasApproved && matchesApprovedDraft(draftContent()));
+        syncFinalReview();
+    }
+
     function setCreationMode(mode) {
         var isAuto = mode === 'auto';
         if (modeAutoBtn) {
@@ -1494,8 +1541,8 @@ document.addEventListener('DOMContentLoaded', function () {
         if (manualWorkspace) manualWorkspace.classList.toggle('d-none', isAuto);
     }
 
-    if (modeAutoBtn) modeAutoBtn.addEventListener('click', function () { setCreationMode('auto'); });
-    if (modeManualBtn) modeManualBtn.addEventListener('click', function () { setCreationMode('manual'); });
+    if (modeAutoBtn) modeAutoBtn.addEventListener('click', function () { switchCreationMode('auto'); });
+    if (modeManualBtn) modeManualBtn.addEventListener('click', function () { switchCreationMode('manual'); });
 
     function goToStep(step) {
         currentStep = Math.max(1, Math.min(totalSteps, step));
@@ -2084,7 +2131,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     /* AI Auto Create Controller */
     if (typeof window.initAutoCreateStudio === 'function') {
-        window.initAutoCreateStudio({
+        autoController = window.initAutoCreateStudio({
             savedScripts: <?= json_encode($savedScriptsData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
             models: <?= json_encode($models, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
             languageLabels: languageLabels,
@@ -2092,35 +2139,27 @@ document.addEventListener('DOMContentLoaded', function () {
             defaultDuration: <?= (int) $duration ?>,
             defaultRatio: <?= json_encode($ratio) ?>,
             getRecordedCost: function () { return wizardState.recordedVoiceCost; },
+            applyFields: applyDraftFields,
             saveDraft: function (approve, text) { return saveDraft(approve, text); },
             triggerAiGenerate: function () { return generateScript(null, true); },
             reviewNarration: function (text, language, duration, includeScenes) {
                 return reviewNarration('auto', text, language, duration, includeScenes);
             },
+            estimateNarration: (text, language, duration) => window.reviewScriptQuality(text, [],
+                narrationProfiles[language] || narrationProfiles.en, languageLabels[language] || languageLabels.en, duration).seconds,
             validateObjective: validateObjective,
             showDiagnostics: showScriptDiagnostics,
             switchToManual: function () {
-                setCreationMode('manual');
+                switchCreationMode('manual');
                 goToStep(1);
             },
             onLoadSavedCopy: function (item) {
-                draftId = 0;
-                scriptVersion = 0;
-                savedDraft = null;
-                document.dispatchEvent(new CustomEvent('studio:new-copy'));
-                if (item.language) document.getElementById('campaignLanguage').value = item.language;
-                if (item.duration) {
-                    videoDuration.value = String(item.duration);
-                    videoDuration.dispatchEvent(new Event('input'));
-                }
                 storyboardList.textContent = '';
                 if (Array.isArray(item.scenes)) item.scenes.forEach(addStoryboardScene);
             },
             onScriptSyncedToManual: function (approvedFlag) {
                 updateScriptEstimate();
-                var current = draftContent();
-                var saved = savedDraft && {fields: savedDraft.fields, script: savedDraft.script, scenes: savedDraft.scenes, products: savedDraft.products};
-                setApproved(Boolean(approvedFlag && savedDraft?.approved && JSON.stringify(current) === JSON.stringify(saved)));
+                setApproved(approvedFlag && matchesApprovedDraft(draftContent()));
                 syncFinalReview();
             }
         });
@@ -2209,7 +2248,10 @@ document.addEventListener('DOMContentLoaded', function () {
     approveBtn.addEventListener('click', function () {
         saveDraft(approveBtn.getAttribute('aria-pressed') !== 'true');
     });
-    scriptEditor.addEventListener('input', updateScriptEstimate);
+    scriptEditor.addEventListener('input', function () {
+        if (!manualWorkspace.classList.contains('d-none')) autoController.setSource('manual');
+        updateScriptEstimate();
+    });
     storyboardList.addEventListener('input', function () { refreshScriptQuality(); setApproved(false); syncFinalReview(); });
     campaignLanguage.addEventListener('change', refreshScriptQuality);
     videoDuration.addEventListener('input', refreshScriptQuality);
@@ -2250,7 +2292,7 @@ document.addEventListener('DOMContentLoaded', function () {
     };
     var draftId = <?= (int) $draftId ?>;
     var scriptVersion = <?= (int) $versionId ?>;
-    var savedDraft = <?= json_encode($loadedDraft, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+    var savedDraft = <?= json_encode($savedVersion, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     var saveDraftButton = document.getElementById('saveScriptDraft');
 
     function sceneValues(card) {
@@ -2258,7 +2300,7 @@ document.addEventListener('DOMContentLoaded', function () {
         card.querySelectorAll('[data-scene-field]').forEach(function (input) {
             scene[input.dataset.sceneField] = input.value;
         });
-        if (!Object.keys(scene).length) scene.visual = card.querySelector('input').value;
+        if (!Object.keys(scene).length) scene.visual = card.querySelector('input')?.value || '';
         return scene;
     }
 
@@ -2266,11 +2308,24 @@ document.addEventListener('DOMContentLoaded', function () {
         var values = {};
         Object.keys(fields).forEach(function (key) { values[key] = document.getElementById(fields[key]).value; });
         var products = document.getElementById('productSelection');
+        var mode = autoPanel.classList.contains('d-none') ? 'manual' : 'auto';
+        if (mode === 'auto') Object.assign(values, autoController.briefFields());
         return {
+            workflow: {...autoController.workflow(), mode: mode, step: currentStep},
             fields: values, script: scriptEditor.value,
             scenes: Array.from(storyboardList.children).map(sceneValues),
             products: products ? Array.from(products.selectedOptions).map(function (option) { return option.value; }) : []
         };
+    }
+
+    function matchesApprovedDraft(content) {
+        if (!savedDraft?.approved || content.script !== savedDraft.script) return false;
+        var keys = <?= json_encode(array_keys($approvalFields)) ?>;
+        return keys.every(key => (content.fields[key] || '') === (savedDraft.fields[key] || ''))
+            && JSON.stringify(content.products) === JSON.stringify(savedDraft.products || [])
+            && content.scenes.length === savedDraft.scenes.length
+            && content.scenes.every((scene, index) => Object.keys(scene).every(
+                key => String(scene[key] ?? '') === String(savedDraft.scenes[index][key] ?? '')));
     }
 
     function rememberDraft(id, version) {
@@ -2287,74 +2342,107 @@ document.addEventListener('DOMContentLoaded', function () {
         saveDraftButton.disabled = true;
         approveBtn.disabled = true;
         try {
-            if (!validateObjective(objective, false)) {
-                if (!manualWorkspace.classList.contains('d-none')) {
-                    goToStep(1);
-                    objective.focus();
-                }
-                return null;
-            }
-            var content = draftContent();
-            if (manualText !== undefined) content.script = manualText;
-            var form = new FormData(generationForm);
-            form.set('title', campaignName.value);
-            form.set('draft_id', draftId || '');
-            form.set('approved', approved ? '1' : '0');
-            form.set('content', JSON.stringify(content));
-            var response = await fetch(<?= json_encode(app_url('videos/save_script.php')) ?>, {method:'POST', body:form});
-            var result = await response.json();
-            if (!response.ok || !result.id) throw new Error(result.error || 'Could not save the draft.');
-            rememberDraft(result.id, result.version_id);
-            content.approved = approved;
-            savedDraft = content;
-            if (manualText !== undefined) {
+            if (manualText !== undefined && scriptEditor.value !== manualText) {
                 scriptEditor.value = manualText;
                 updateScriptEstimate();
             }
-            setApproved(approved);
-            syncFinalReview();
-            showGenerationStatus(approved ? 'Approved version saved.' : 'Draft saved to Script History.', 'success');
-            document.dispatchEvent(new CustomEvent('studio:script-saved', {detail: result}));
+            var result = await draftController.save(approved ? 'approve' : 'version', manualText);
+            if (result) showGenerationStatus(approved ? 'Approved version saved.' : 'Draft saved to Script History.', 'success');
             return result;
-        } catch (error) {
-            showGenerationStatus(error.message || 'Could not save this draft. Check your session and script.', 'danger');
-            return null;
         } finally {
             saveDraftButton.disabled = false;
             approveBtn.disabled = false;
         }
     }
 
-    if (savedDraft) {
-        if (!savedDraft.fields.aspect_ratio) savedDraft.fields.aspect_ratio = <?= json_encode($savedMediaPlan['aspect_ratio'] ?? $ratio) ?>;
+    function applyDraftFields(values) {
+        var changed = new Set();
         Object.keys(fields).forEach(function (key) {
-            if (typeof savedDraft.fields[key] === 'string') document.getElementById(fields[key]).value = savedDraft.fields[key];
+            var field = document.getElementById(fields[key]);
+            if (typeof values[key] === 'string' && field.value !== values[key]) {
+                field.value = values[key];
+                changed.add(field);
+            }
         });
         campaign.dispatchEvent(new Event('change'));
         updateModels();
         updateTemplates();
-        var savedProducts = document.getElementById('productSelection');
-        if (savedProducts && Array.isArray(savedDraft.products)) {
-            Array.from(savedProducts.options).forEach(function (option) { option.selected = savedDraft.products.includes(option.value); });
+        [campaignName, objective, campaignCta, videoDuration].forEach(field => {
+            if (changed.has(field)) field.dispatchEvent(new Event('input'));
+        });
+        if (changed.has(aspectRatio)) aspectRatio.dispatchEvent(new Event('change'));
+    }
+
+    function restoreDraft(content, approved) {
+        if (!content.fields.aspect_ratio) content.fields.aspect_ratio = <?= json_encode($savedMediaPlan['aspect_ratio'] ?? $ratio) ?>;
+        applyDraftFields(content.fields);
+        var products = document.getElementById('productSelection');
+        if (products && Array.isArray(content.products)) {
+            Array.from(products.options).forEach(option => { option.selected = content.products.includes(option.value); });
             syncProductPickersUI();
         }
-        scriptEditor.value = savedDraft.script;
+        scriptEditor.value = content.script;
         storyboardList.textContent = '';
-        savedDraft.scenes.forEach(addStoryboardScene);
-        [campaignName, objective, campaignCta, videoDuration, aspectRatio].forEach(function (field) { field.dispatchEvent(new Event('input')); });
-        aspectRatio.dispatchEvent(new Event('change'));
-        updateScriptEstimate();
-        setApproved(Boolean(savedDraft.approved));
+        content.scenes.forEach(addStoryboardScene);
+        autoController.restore(content, approved);
+        if (!requestedStep && content.workflow?.mode) setCreationMode(content.workflow.mode);
+        if (!autoPanel.classList.contains('d-none') && content.workflow?.auto_stage === 'review') {
+            document.getElementById('autoScriptReviewPanel').scrollIntoView({block: 'start'});
+        }
+        goToStep(requestedStep || content.workflow?.step || (content.script.trim() ? 2 : 1));
+        refreshScriptQuality();
+        setApproved(approved);
         syncFinalReview();
-        goToStep(2);
     }
+
+    var requestedStep = <?= ($requestedStepGet >= 1 && $requestedStepGet <= 6) ? (int) $requestedStepGet : 0 ?>;
+    var loadedContent = <?= json_encode($loadedDraft, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+    if (loadedContent) restoreDraft(loadedContent, Boolean(loadedContent.approved));
+    else if (requestedStep) goToStep(requestedStep);
+
+    draftController = window.initCampaignDraft({
+        key: <?= json_encode($workKey ?: bin2hex(random_bytes(16))) ?>,
+        admin: <?= (int) $admin['id'] ?>,
+        revision: <?= $workingRevision ?>,
+        lastWrite: <?= json_encode($lastWrite) ?>,
+        historical: <?= json_encode((bool) $historicalView) ?>,
+        csrf: new FormData(generationForm).get('csrf_token'),
+        endpoint: <?= json_encode(app_url('videos/save_script.php')) ?>,
+        capture: draftContent,
+        restore: (content, useSavedApproval) => restoreDraft(content, Boolean(useSavedApproval && loadedContent?.approved)),
+        getId: () => draftId,
+        newCampaign: () => {
+            draftId = 0;
+            scriptVersion = 0;
+            savedDraft = null;
+            setApproved(false);
+            document.dispatchEvent(new CustomEvent('studio:new-copy'));
+        },
+        accept: (result, content, kind) => {
+            draftId = result.id;
+            if (kind === 'working') return;
+            scriptVersion = result.version_id;
+            savedDraft = {...content, approved: result.approved};
+            var current = draftContent();
+            setApproved(result.approved && ['fields', 'script', 'scenes', 'products'].every(
+                field => JSON.stringify(current[field]) === JSON.stringify(content[field])));
+            syncFinalReview();
+            document.dispatchEvent(new CustomEvent('studio:script-saved', {detail: result}));
+        }
+    });
+    ['input', 'change', 'click'].forEach(type => document.addEventListener(type, event => {
+        if (event.target.closest('#aiAutoCreatePanel, #manualStudioWorkspace, #creationModeBar')
+            && !event.target.closest('#saveCampaignDraft, #saveCampaignCopy, #saveScriptDraft, #approveScriptBtn, #reviewApproveBtn, #reviewSaveChangesBtn')) {
+            queueMicrotask(draftController.change);
+        }
+    }));
+    if (window.jQuery) window.jQuery('#autoAiProvider, #autoAiModel, #autoAiTemplate, #autoSavedScriptSelect, #scriptProvider, #scriptModel, #promptTemplate')
+        .on('change', () => queueMicrotask(draftController.change));
     refreshScriptQuality();
     [campaignName, objective, videoDuration, aspectRatio].forEach(function (field) {
         field.addEventListener('input', function () { setApproved(false); syncFinalReview(); });
         field.addEventListener('change', function () { setApproved(false); syncFinalReview(); });
     });
-    var requestedStep = Number(new URLSearchParams(window.location.search).get('step'));
-    if (requestedStep >= 1 && requestedStep <= 6) goToStep(requestedStep);
 
     initStudioVoiceover({
         choices: <?= json_encode($voices, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
@@ -2401,6 +2489,7 @@ document.addEventListener('DOMContentLoaded', function () {
         rememberDraft: rememberDraft,
         getContent: draftContent,
         getSavedContent: function () { return savedDraft; },
+        ensureVersion: () => scriptVersion ? Promise.resolve(true) : saveDraft(false),
         duration: videoDuration,
         aspect: document.getElementById('aspectRatio'),
         campaignName: campaignName,
@@ -2468,6 +2557,10 @@ document.addEventListener('DOMContentLoaded', function () {
         showGenerationStatus('Generating the script and storyboard…', 'loading');
         if (fromAuto) document.dispatchEvent(new Event('studio:ai-script-started'));
         try {
+            if (!await draftController.save('working')) {
+                reportFailure({title: 'Save Draft First', error: 'Save your campaign before sending the generation request.'});
+                return;
+            }
             var response = await fetch(generationForm.action, {method: 'POST', body: form, credentials: 'same-origin'});
             if (response.redirected || response.status === 403) {
                 reloadRequired = true;
@@ -2487,12 +2580,14 @@ document.addEventListener('DOMContentLoaded', function () {
                     field.value = result.scenes[0][field.dataset.sceneField];
                 });
             } else {
+                if (!fromAuto) autoController.setSource('ai');
                 scriptEditor.value = result.script;
                 storyboardList.textContent = '';
                 result.scenes.forEach(addStoryboardScene);
                 if (fromAuto) document.dispatchEvent(new CustomEvent('studio:ai-script-generated', {detail: result}));
             }
             updateScriptEstimate();
+            draftController.change();
             showGenerationStatus(sceneCard ? 'Scene replaced. Review it and save the draft.' : 'Script and storyboard ready. Review and save your draft.', 'success');
         } catch (error) {
             reloadRequired = true;

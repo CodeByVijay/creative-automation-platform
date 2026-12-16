@@ -1,5 +1,13 @@
 # Development Progress
 
+## v0.4.8 — Campaign draft auto-save and recovery
+
+- Added **Save Draft** above both Studio modes and a 700 ms debounce for working changes. The same campaign moves between Auto Create and Manual Studio with its brief, product selection, script source, narration, storyboard, provider settings and workflow position. Save feedback shows **Saving**, **All Changes Saved**, **Unsaved Changes** or **Save Failed**.
+- The browser buffers pending edits for the same work URL and signed-in account. The server uses a unique creation key and checks the working revision in a transaction. Conflict recovery saves a separate campaign. Script history and completed render snapshots stay versioned separately. **Resume Draft** in Video Projects and Script Library includes campaigns saved before generation.
+- On disposable PHP 8.3.36 and MySQL 8.4.13, migrated the prior database and imported the fresh schema. Replaying a creation request returned the same draft, a stale revision returned HTTP 409, product IDs survived the round trip and an invalid CSRF token was rejected. The save-only checks produced zero provider requests.
+- In Chromium, exercised both modes, reloads, explicit and debounced saves, model switching and regeneration, multiple campaigns, conflicting tabs, tab closure and recovery after session expiry followed by sign-in. Verified provider failure and simulated timeout recovery, existing script approval, version history, resume links and a seeded completed render snapshot. Checked both modes at 320, 360, 375, 390, 430, 768, 1024, 1440 and 1920 px. The existing generation, template reset, diagnostics and voiceover approval regression also passed. Generation tests used a local HTTPS provider fixture.
+- Bumped `APP_VERSION` to `0.4.8`. Existing installations need `database/upgrade_4_8.sql` before publishing. Pending edits that never reached the server require the same browser, account and wizard URL. Saved campaigns can be resumed from another device after sign-in.
+
 ## v0.4.7 — Marketing scripts and storyboards
 
 - Traced Auto Create and Manual Studio through the shared generation form and captured the final HTTPS request. The selected language was already passed in the JSON brief and substituted into the campaign template's `{{language}}` placeholder when used. The default instructions left writing systems, measured word targets, the sales narrative and subtitles underspecified. The revised system message names the selected language and script and includes the word target. The editable default prompt calls for idiomatic Indian ad copy, supported benefits, a clear CTA, TTS-friendly narration, matching subtitles and English stock search phrases.

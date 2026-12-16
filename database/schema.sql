@@ -173,6 +173,10 @@ CREATE TABLE IF NOT EXISTS script_drafts (
  title VARCHAR(120) NOT NULL,
  approved TINYINT(1) NOT NULL DEFAULT 0,
  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ client_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ working_revision INT UNSIGNED NOT NULL DEFAULT 0,
+ working_content JSON NULL,
+ UNIQUE KEY script_draft_client (admin_id, client_key),
  INDEX (admin_id, updated_at),
  FOREIGN KEY (admin_id) REFERENCES admin_users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -442,6 +442,7 @@ function initSceneMedia(studio) {
         saving = true;
         syncTimeline();
         try {
+            if (!await studio.ensureVersion()) throw new Error('Save the campaign before saving the media plan.');
             const result = await request('save', {
                 draft_id: studio.getDraftId() || '', version: studio.getVersion() || '', revision: plan?.revision || 0,
                 voiceover_id: voice?.id || '', target: studio.duration.value, aspect: studio.aspect.value,

@@ -3,8 +3,16 @@
  * CreativeOps Studio — Private Workspace Login
  */
 require_once __DIR__ . '/includes/auth.php';
+$resume = [];
+foreach (['draft', 'version'] as $field) {
+    $number = filter_input(INPUT_GET, $field, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($number) $resume[$field] = $number;
+}
+$work = $_GET['work'] ?? '';
+if (is_string($work) && preg_match('/\A[a-f0-9]{32}\z/', $work)) $resume['work'] = $work;
+$afterLogin = $resume ? 'videos/create.php?' . http_build_query($resume) : 'dashboard.php';
 if (signed_in_admin() !== null) {
-    redirect_to('dashboard.php');
+    redirect_to($afterLogin);
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -31,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Retry-After: 900');
             $loginError = 'Too many sign-in attempts. Please try again in 15 minutes.';
         } elseif (valid_admin_email($email) && valid_admin_password($password) && login_admin($db, $email, $password)) {
-            redirect_to('dashboard.php');
+            redirect_to($afterLogin);
         } else {
             $loginError = 'The email or password is incorrect.';
         }
@@ -130,7 +138,7 @@ include __DIR__ . '/includes/header.php';
                 <div class="alert alert-info small" role="status">Your session expired. Please sign in again.</div>
             <?php endif; ?>
 
-            <form id="loginForm" method="post" action="<?= e(app_url('index.php')) ?>">
+            <form id="loginForm" method="post" action="<?= e(app_url('index.php' . ($resume ? '?' . http_build_query($resume) : ''))) ?>">
                 <?php csrf_field(); ?>
                 <div class="mb-3">
                     <label for="loginIdentity" class="form-label small fw-semibold">Email Address</label>

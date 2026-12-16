@@ -1,5 +1,12 @@
 # Agent Handover
 
+## v0.4.8 — Campaign draft auto-save and recovery
+
+- Apply `database/upgrade_4_8.sql` once to existing Studio databases. Fresh installs use `database/schema.sql`. The migration adds a unique owner-scoped creation key, working revision and working JSON to `script_drafts`. Existing campaigns fall back to their saved script version until their first working save. No backfill is needed.
+- `videos/save_script.php` uses the same authenticated CSRF-protected route for working saves and explicit script history writes. Working writes compare the revision under the draft row lock. Retries use the creation key and write ID. Explicit script history saves and approval retain their version behavior. Media-plan saving ensures there is a version before binding edits to the campaign. Working saves do not initiate provider, voiceover, download or render requests.
+- Both wizard modes share the current campaign. They persist the brief, products, source selection, manual input, working narration, storyboard and workflow position. Generation saves the brief before making the separately confirmed provider request. The local recovery buffer is scoped to the account and wizard URL and is removed after acknowledgment. Reloading the same URL after sign-in restores pending content. A stale revision offers **Save as New Campaign**. Editing a specific historical version saves as a new campaign.
+- The approved script and immutable render snapshot are still the versioned records used by the voiceover and render workflows. Auto-save keeps newer working edits separate from those records. Server-saved drafts appear under **Resume Draft** in Video Projects and Script Library, including drafts with no script.
+
 ## v0.4.7 — Marketing scripts and storyboards
 
 - Both wizard modes already sent the selected language. Auto Create copies its language chip value to `campaignLanguage`, which Manual Studio uses directly. The shared form posts `language` to `videos/generate_script.php`. The request builder validates the code, supplies its label to `{{language}}` and sends the brief as the provider's user message. Previously the system message named no specific writing system, gave Hinglish only a general mixing instruction and asked for practical timing without a word budget. It also gave little direction on ad structure or subtitles.

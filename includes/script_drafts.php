@@ -26,3 +26,8 @@ function insert_script_version(PDO $db, int $draftId, array $content): int
         ->execute([$draftId, json_encode($content, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)]);
     return (int) $db->lastInsertId();
 }
+
+function draft_client_key($value): string
+{
+    return is_string($value) && preg_match('/\A[a-f0-9]{32}\z/', $value) ? $value : '';
+}

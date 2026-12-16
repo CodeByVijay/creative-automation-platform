@@ -82,7 +82,7 @@ function clear_studio_session(): void
     session_destroy();
 }
 
-function signed_in_admin(): ?array
+function signed_in_admin(array $resume = []): ?array
 {
     static $admin;
     if (empty($_SESSION['admin_id'])) {
@@ -91,7 +91,7 @@ function signed_in_admin(): ?array
     $now = time();
     if ($now - $_SESSION['last_seen'] >= STUDIO_IDLE_LIMIT || $now - $_SESSION['signed_in_at'] >= STUDIO_SESSION_LIMIT) {
         clear_studio_session();
-        redirect_to('index.php?expired=1');
+        redirect_to('index.php?' . http_build_query(['expired' => 1] + $resume));
     }
     if ($admin === null) {
         $query = main_database()->prepare('SELECT id, name, email, auth_version FROM admin_users WHERE id = ? AND active = 1');
@@ -99,18 +99,18 @@ function signed_in_admin(): ?array
         $admin = $query->fetch(PDO::FETCH_ASSOC);
         if (!$admin || (int) $admin['auth_version'] !== $_SESSION['auth_version']) {
             clear_studio_session();
-            redirect_to('index.php?expired=1');
+            redirect_to('index.php?' . http_build_query(['expired' => 1] + $resume));
         }
     }
     $_SESSION['last_seen'] = $now;
     return $admin;
 }
 
-function require_admin(): array
+function require_admin(array $resume = []): array
 {
-    $admin = signed_in_admin();
+    $admin = signed_in_admin($resume);
     if ($admin === null) {
-        redirect_to('index.php');
+        redirect_to('index.php' . ($resume ? '?' . http_build_query($resume) : ''));
     }
     return $admin;
 }

@@ -15,7 +15,7 @@ $ratioFilter = (string) ($_GET['ratio'] ?? '');
 $query = $db->prepare(
     'SELECT d.id, d.title, d.approved, d.updated_at,
             p.target_seconds, p.aspect_ratio,
-            (SELECT v.content FROM script_versions v WHERE v.draft_id = d.id ORDER BY v.id DESC LIMIT 1) AS latest_content,
+            COALESCE(d.working_content, (SELECT v.content FROM script_versions v WHERE v.draft_id = d.id ORDER BY v.id DESC LIMIT 1)) AS latest_content,
             (SELECT v.created_at FROM script_versions v WHERE v.draft_id = d.id ORDER BY v.id ASC LIMIT 1) AS created_at,
             (SELECT COUNT(*) FROM campaign_media_scenes s WHERE s.draft_id = d.id) AS scene_count,
             (SELECT COUNT(*) FROM campaign_media_scenes s WHERE s.draft_id = d.id AND s.media_id IS NOT NULL AND s.approved = 1) AS approved_scene_count,
@@ -192,7 +192,7 @@ include __DIR__ . '/../includes/header.php';
                                     </div>
                                 </div>
                                 <div class="d-flex flex-wrap gap-1">
-                                    <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'])) ?>" class="btn btn-outline-primary btn-sm">Reopen</a>
+                                    <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'])) ?>" class="btn btn-outline-primary btn-sm">Resume Draft</a>
                                     <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'] . '&step=3')) ?>" class="btn btn-outline-secondary btn-sm">Voiceover</a>
                                     <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'] . '&step=4')) ?>" class="btn btn-outline-secondary btn-sm">Timeline</a>
                                     <a href="<?= e(app_url('videos/create.php?draft=' . (int) $proj['id'] . '&step=6')) ?>" class="btn btn-outline-secondary btn-sm">Review</a>
