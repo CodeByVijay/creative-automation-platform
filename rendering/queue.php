@@ -83,6 +83,8 @@ include __DIR__ . '/../includes/header.php';
                                 <button type="button" class="btn btn-outline-danger btn-sm" data-job-action="cancel">Cancel Job</button>
                             <?php elseif ($row['status'] === 'failed' && (int) $row['attempts'] < $maxAttempts): ?>
                                 <button type="button" class="btn btn-outline-primary btn-sm" data-job-action="retry">Retry Same Video</button>
+                            <?php elseif ($row['status'] === 'failed' && (int) $row['attempts'] >= $maxAttempts && (int) $row['attempts'] < 10): ?>
+                                <button type="button" class="btn btn-outline-warning btn-sm" data-job-action="recover">Recover &amp; Retry</button>
                             <?php endif; ?>
                         </div>
                     </div>

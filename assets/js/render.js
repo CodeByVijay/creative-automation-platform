@@ -109,19 +109,24 @@ function initCampaignRender(studio) {
         if (current.status === 'failed') {
             const actions = document.createElement('div');
             actions.className = 'd-flex flex-wrap gap-2 mt-2';
-            if (current.max_attempts && Number(current.attempts) < Number(current.max_attempts)) {
+            const canRetry = current.max_attempts && Number(current.attempts) < Number(current.max_attempts);
+            const canRecover = current.max_attempts && Number(current.attempts) >= Number(current.max_attempts) && Number(current.attempts) < 10;
+            if (canRetry || canRecover) {
                 const retryBtn = document.createElement('button');
                 retryBtn.type = 'button';
-                retryBtn.className = 'btn btn-outline-primary btn-sm';
-                retryBtn.textContent = 'Retry Same Video';
+                retryBtn.className = canRetry ? 'btn btn-outline-primary btn-sm' : 'btn btn-outline-warning btn-sm';
+                retryBtn.textContent = canRetry ? 'Retry Same Video' : 'Recover & Retry';
                 retryBtn.addEventListener('click', async () => {
+                    if (canRecover && !window.confirm('Recover and retry this failed job using its saved snapshot, narration, and media? No paid APIs will be called.')) return;
                     retryBtn.disabled = true;
                     try {
-                        const params = data('retry');
+                        const params = data(canRetry ? 'retry' : 'recover');
                         params.set('job_id', current.id);
                         const result = await requestRender(studio.endpoint, params);
                         showJob(result.job);
-                        window.CreativeOps.renderAlert(element('renderActionNotice'), 'success', 'The same video was queued for retry.', 'Retry Queued');
+                        window.CreativeOps.renderAlert(element('renderActionNotice'), 'success',
+                            canRetry ? 'The same video was queued for retry.' : 'Recovery retry queued using the saved snapshot.',
+                            canRetry ? 'Retry Queued' : 'Recovery Queued');
                         void refresh();
                     } catch (error) {
                         window.CreativeOps.renderAlert(element('renderActionNotice'), 'danger', error.message, 'Retry Failed');
@@ -330,10 +335,12 @@ function initRenderQueue(root) {
             return;
         }
         if (action === 'cancel' && !window.confirm('Cancel this render job?')) return;
+        if (action === 'recover' && !window.confirm('Recover and retry this failed job using its saved snapshot, narration, and media? No paid APIs will be called.')) return;
         button.disabled = true;
         try {
             await perform(action, row);
-            sessionStorage.setItem('creativeops-render-queue-notice', action === 'cancel' ? 'Job cancelled.' : 'The same video was queued for retry.');
+            const msg = action === 'cancel' ? 'Job cancelled.' : (action === 'recover' ? 'Recovery retry queued using the saved snapshot.' : 'The same video was queued for retry.');
+            sessionStorage.setItem('creativeops-render-queue-notice', msg);
             window.location.reload();
         } catch (error) {
             window.CreativeOps.renderAlert(status, 'danger', error.message, 'Queue Action Failed');

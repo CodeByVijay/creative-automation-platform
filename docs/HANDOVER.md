@@ -1,5 +1,14 @@
 # Agent Handover
 
+## Phase 4.1.5 — FFmpeg 7.1 Crossfade Filter Order, Precision & Admin Recovery (v0.4.5)
+
+- **Version**: `APP_VERSION` is `0.4.5` (`?v=0.4.5` cache-busting). No SQL migration is required.
+- **Root Cause & Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:
+  - Reproduced the exact production failure (`[Parsed_xfade_13] The inputs needs to be a constant frame rate; current rate of 1/0 is invalid`, exit `234`) using an isolated FFmpeg 7.1 (`n7.1.5-12-g1fdbca85aa`) static build. In FFmpeg 7.1, `setpts=PTS-STARTPTS` resets `frame_rate` to `1/0`, so placing `fps=$fps` before `setpts` wiped out the constant frame rate before `xfade`.
+  - Placed `fps={$fps}` **after** `setpts=PTS-STARTPTS` on both `[incoming]` and `[outgoing]` (with `setpts=PTS-STARTPTS` before `trim=end_frame=1,tpad=...` on `[1:v]`), and added `'-r', (string) $settings['render_fps']` to `render_video_encode()` so base and scene MP4s retain exact `25/1` CFR and duration without dropping frames.
+- **Diagnostic Precision ([rendering/worker.php](file:///var/www/html/creativeops-studio/rendering/worker.php))**: Formatted `duration`, `voice_seconds`, `trim_start`, and `trim_end` with `number_format()` in `render-logs/job-<id>.json` so `json_encode()` never emits float precision artifacts regardless of `serialize_precision`.
+- **Admin Recovery ([videos/render.php](file:///var/www/html/creativeops-studio/videos/render.php), [rendering/queue.php](file:///var/www/html/creativeops-studio/rendering/queue.php), [assets/js/render.js](file:///var/www/html/creativeops-studio/assets/js/render.js))**: Added explicit `recover` action (`Recover & Retry` button) for failed jobs that exhausted `render_attempts` (up to 10 total attempts). Preserves attempt history and audit logs, validates saved snapshot assets with zero paid API calls, and increments `snapshot.encoding.render_attempts` by 1 on confirmation.
+
 ## Phase 4.1.4 — FFmpeg 7.1.6 Crossfade Constant Frame Rate Fix (v0.4.4)
 
 - **Version**: `APP_VERSION` is `0.4.4` (`?v=0.4.4` cache-busting). No SQL migration is required.

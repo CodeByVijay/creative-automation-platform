@@ -1,5 +1,21 @@
 # Development Progress
 
+## Phase 4.1.5 — FFmpeg 7.1 Crossfade Filter Order, Precision & Admin Recovery (v0.4.5)
+
+- **FFmpeg 7.1 Reproduction & Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:
+  - Downloaded an isolated FFmpeg `n7.1.5-12-g1fdbca85aa` build into `/tmp/ffmpeg7` (removed after testing) and reproduced the exact production error (`[Parsed_xfade_13] The inputs needs to be a constant frame rate; current rate of 1/0 is invalid`, exit `234`).
+  - Confirmed `setpts=PTS-STARTPTS` in FFmpeg 7.1 resets `frame_rate` to `1/0`, undoing any preceding `fps=$fps` filter. Moved `fps={$fps}` after `setpts=PTS-STARTPTS` on both `[incoming]` and `[outgoing]`, and added `'-r', (string) $settings['render_fps']` to `render_video_encode()` after `ffprobe` showed `setpts=N/($fps*TB)` without `-r` caused a 1-frame duration truncation per scene.
+- **Diagnostic JSON Precision ([rendering/worker.php](file:///var/www/html/creativeops-studio/rendering/worker.php))**:
+  - Formatted `duration`, `voice_seconds` (2 decimals) and `trim_start`, `trim_end` (3 decimals) with `number_format()` so `serialize_precision` never leaks IEEE 754 digits into `render-logs/job-<id>.json`.
+- **Admin Recovery ([videos/render.php](file:///var/www/html/creativeops-studio/videos/render.php), [rendering/queue.php](file:///var/www/html/creativeops-studio/rendering/queue.php), [assets/js/render.js](file:///var/www/html/creativeops-studio/assets/js/render.js))**:
+  - Added `action=recover` (`Recover & Retry`) for failed jobs at or above `max_attempts` (up to 10 total attempts), preserving attempt history, auditing the recovery, validating saved assets without paid API calls, and incrementing `snapshot.encoding.render_attempts` by 1.
+- **Verification (FFmpeg `n7.1.5-12-g1fdbca85aa`)**:
+  - Crossfade regression (`1080x1920`, `25 FPS`, 1 thread, three `1920x1080` clips at `30 FPS`, VFR `23.976 FPS`, and `60 FPS`, Fit/Crop `199`/`198`/`199` frames, `0.4s` Crossfade, Modern Bold Hindi/English subtitles, QR + PNG logo, `23.84s` narration): completed in `20.09s` (`492,128` bytes, `cut_fallback = 0`); `ffprobe` confirmed `h264`, `1080x1920`, `yuv420p`, `25/1` CFR, `596` frames, `23.840000s` video, `aac` `23.840000s` audio.
+  - Slide Up transition on the same FFmpeg 7.1 fixture: completed in `18.67s` (`493,280` bytes, `cut_fallback = 0`).
+  - Peak RSS across the suite: `365.9 MiB` (`374,704 KB`).
+  - Verified `DIAG_PRECISION={"duration":"23.84","voice_seconds":"23.84"}` under `serialize_precision=17`.
+  - **Environment Limitations**: Exact point release `7.1.6` and live `qrencode` `4.1.1` were not present locally (tested with `n7.1.5-12-g1fdbca85aa` and a mock PNG `qrencode` script).
+
 ## Phase 4.1.4 — FFmpeg 7.1.6 Crossfade Constant Frame Rate Fix (v0.4.4)
 
 - **Root Cause & Filtergraph Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:

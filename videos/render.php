@@ -24,7 +24,7 @@ try {
         require_csrf();
         session_write_close();
         $draft = setting_integer('draft_id', 'Campaign', 1, 4294967295);
-        $action = setting_choice('action', 'render action', array_fill_keys(['save', 'review', 'submit', 'cancel', 'retry', 'reschedule'], true));
+        $action = setting_choice('action', 'render action', array_fill_keys(['save', 'review', 'submit', 'cancel', 'retry', 'recover', 'reschedule'], true));
         $settings = render_configuration($db);
         $db->beginTransaction();
         $campaign = render_lock_campaign($db, $admin, $draft);
@@ -94,11 +94,20 @@ try {
                 $schedule = render_schedule($settings, $mode, post_value('scheduled'));
                 $db->prepare("UPDATE render_jobs SET status=?,scheduled_at=?,schedule_mode=?,window_until=?,schedule_window=?,stage='',error_message=NULL WHERE id=?")
                     ->execute([$schedule['at'] > gmdate('Y-m-d H:i:s') ? 'scheduled' : 'queued', $schedule['at'], $mode, $schedule['until'], json_encode($schedule['window'], JSON_THROW_ON_ERROR), $id]);
-            } elseif ($action === 'retry' && $job['status'] === 'failed') {
+            } elseif (($action === 'retry' || $action === 'recover') && $job['status'] === 'failed') {
                 $snapshot = json_decode($job['snapshot'], true, 32, JSON_THROW_ON_ERROR);
+                $attempts = (int) $job['attempts'];
                 $maxAttempts = max(1, (int) ($snapshot['encoding']['render_attempts'] ?? $settings['render_attempts']));
-                if ((int) $job['attempts'] >= $maxAttempts) {
-                    throw new InvalidArgumentException('This job reached its attempt limit. Fix the issue, then review and render another version.');
+                if ($action === 'retry' && $attempts >= $maxAttempts) {
+                    throw new InvalidArgumentException('This job reached its attempt limit. Use Recover & Retry after resolving the issue, or review and render another version.');
+                }
+                if ($action === 'recover') {
+                    if ($attempts < $maxAttempts) {
+                        throw new InvalidArgumentException('This job still has standard retries remaining. Use Retry Same Video.');
+                    }
+                    if ($attempts >= 10) {
+                        throw new InvalidArgumentException('This job reached the maximum recovery limit (10 attempts). Review and submit a new render.');
+                    }
                 }
                 render_checked_asset('voiceovers', $snapshot['voice'] ?? [], 'The saved narration file is no longer available. Review and render a new version.');
                 foreach ($snapshot['scenes'] ?? [] as $index => $scene) {
@@ -113,8 +122,16 @@ try {
                 $check = $db->prepare("SELECT id FROM render_jobs WHERE draft_id=? AND status IN ('scheduled','queued','preparing','rendering','finalizing') LIMIT 1");
                 $check->execute([$draft]);
                 if ($check->fetchColumn()) throw new InvalidArgumentException('Finish or cancel the active job for this campaign first.');
-                $db->prepare("UPDATE render_jobs SET status='queued',scheduled_at=UTC_TIMESTAMP(),schedule_mode='now',window_until=NULL,
-                    stage='',progress=NULL,finished_at=NULL,error_message=NULL WHERE id=?")->execute([$id]);
+                if ($action === 'recover') {
+                    $snapshot['encoding']['render_attempts'] = $attempts + 1;
+                    $db->prepare("UPDATE render_jobs SET status='queued',scheduled_at=UTC_TIMESTAMP(),schedule_mode='now',window_until=NULL,
+                        stage='Admin recovery queued',progress=NULL,finished_at=NULL,error_message=NULL,snapshot=? WHERE id=?")
+                        ->execute([json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), $id]);
+                    audit_change($db, $admin, 'recovered', 'render_job', $id, ['status', 'render_attempts']);
+                } else {
+                    $db->prepare("UPDATE render_jobs SET status='queued',scheduled_at=UTC_TIMESTAMP(),schedule_mode='now',window_until=NULL,
+                        stage='',progress=NULL,finished_at=NULL,error_message=NULL WHERE id=?")->execute([$id]);
+                }
             } else {
                 throw new InvalidArgumentException('This action is no longer available for the job’s current status.');
             }

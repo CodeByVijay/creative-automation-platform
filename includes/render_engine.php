@@ -12,6 +12,7 @@ function render_video_encode(array $settings): array
 {
     return ['-an', '-c:v', $settings['render_video_codec'], '-preset', $settings['render_preset'],
         '-crf', $settings['render_crf'], '-threads', $settings['render_threads'], '-pix_fmt', 'yuv420p',
+        '-r', (string) $settings['render_fps'],
         '-video_track_timescale', '90000', '-map_metadata', '-1', '-map_chapters', '-1'];
 }
 
@@ -186,8 +187,8 @@ function render_stage_video(array $snapshot, string $work, float $deadline, call
             $inputs = array_merge($inputs, render_input($previous, ['-ss', sprintf('%.6F', $tail)]));
             $inputCount++;
             $type = $transition === 'slide' ? 'slideup' : 'fade';
-            $graph = "[0:v]fps=$fps,format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS[incoming];"
-                . "[1:v]setpts=PTS-STARTPTS,trim=end_frame=1,tpad=stop_mode=clone:stop_duration=$transitionSeconds,fps=$fps,format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS[outgoing];"
+            $graph = "[0:v]format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS,fps={$fps}[incoming];"
+                . "[1:v]setpts=PTS-STARTPTS,trim=end_frame=1,tpad=stop_mode=clone:stop_duration=$transitionSeconds,format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS,fps={$fps}[outgoing];"
                 . "[outgoing][incoming]xfade=transition=$type:duration=$transitionSeconds:offset=0[frame]";
             $stage = "Processing transition and overlays · scene $number of $total";
         }
