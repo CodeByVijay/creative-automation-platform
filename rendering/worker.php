@@ -198,8 +198,8 @@ function worker_render(PDO $db, array $job, array $liveSettings): void
                 'height' => isset($asset['height']) ? (int) $asset['height'] : null,
                 'frames' => (int) ($scene['frames'] ?? 0),
                 'fit' => $scene['fit'] ?? null,
-                'trim_start' => $scene['trim_start'] ?? null,
-                'trim_end' => $scene['trim_end'] ?? null,
+                'trim_start' => isset($scene['trim_start']) ? round((float) $scene['trim_start'], 3) : null,
+                'trim_end' => isset($scene['trim_end']) ? round((float) $scene['trim_end'], 3) : null,
             ];
         }
         render_write_diagnostic($id, [
@@ -218,8 +218,8 @@ function worker_render(PDO $db, array $job, array $liveSettings): void
                 'width' => $snapshot['width'] ?? null,
                 'height' => $snapshot['height'] ?? null,
                 'fps' => $snapshot['fps'] ?? null,
-                'duration' => $snapshot['duration'] ?? null,
-                'voice_seconds' => $snapshot['voice']['seconds'] ?? null,
+                'duration' => isset($snapshot['duration']) ? round((float) $snapshot['duration'], 2) : null,
+                'voice_seconds' => isset($snapshot['voice']['seconds']) ? round((float) $snapshot['voice']['seconds'], 2) : null,
                 'transition' => $snapshot['preferences']['transition'] ?? null,
                 'subtitle' => $snapshot['preferences']['subtitle'] ?? null,
                 'qr' => !empty($snapshot['preferences']['qr']),

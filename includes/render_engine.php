@@ -186,8 +186,8 @@ function render_stage_video(array $snapshot, string $work, float $deadline, call
             $inputs = array_merge($inputs, render_input($previous, ['-ss', sprintf('%.6F', $tail)]));
             $inputCount++;
             $type = $transition === 'slide' ? 'slideup' : 'fade';
-            $graph = "[0:v]format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[incoming];"
-                . "[1:v]trim=end_frame=1,tpad=stop_mode=clone:stop_duration=$transitionSeconds,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[outgoing];"
+            $graph = "[0:v]fps=$fps,format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS[incoming];"
+                . "[1:v]setpts=PTS-STARTPTS,trim=end_frame=1,tpad=stop_mode=clone:stop_duration=$transitionSeconds,fps=$fps,format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS[outgoing];"
                 . "[outgoing][incoming]xfade=transition=$type:duration=$transitionSeconds:offset=0[frame]";
             $stage = "Processing transition and overlays · scene $number of $total";
         }

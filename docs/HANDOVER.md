@@ -1,5 +1,12 @@
 # Agent Handover
 
+## Phase 4.1.4 — FFmpeg 7.1.6 Crossfade Constant Frame Rate Fix (v0.4.4)
+
+- **Version**: `APP_VERSION` is `0.4.4` (`?v=0.4.4` cache-busting). No SQL migration is required.
+- **Root Cause & Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**: On FFmpeg 7.1.6, the outgoing `xfade` branch (`trim=end_frame=1,tpad=stop_mode=clone:stop_duration=...`) reported `frame_rate = 1/0`, causing `xfade` to fail with `The inputs needs to be a constant frame rate; current rate of 1/0 is invalid` (exit code `234`). Both `[incoming]` and `[outgoing]` (after `setpts=PTS-STARTPTS,trim=end_frame=1,tpad=...`) now explicitly apply `fps=$fps,format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS` using the configured `$fps`.
+- **Diagnostics ([includes/render_config.php](file:///var/www/html/creativeops-studio/includes/render_config.php), [rendering/worker.php](file:///var/www/html/creativeops-studio/rendering/worker.php))**: Classified `constant frame rate`, `Failed to configure output pad`, `Error reinitializing filters`, and `Parsed_xfade` errors under `unsupported_filter`, and rounded diagnostic `duration`, `voice_seconds`, and trim values for readability.
+- **Existing Failed Job**: Production Job #1 retains its saved snapshot, attempt count, voiceover, and media, and can be retried directly from **Render Queue** (`Retry Same Video`) after deploying v0.4.4.
+
 ## Phase 4.1.3 — Render Diagnostics, Retry & Preview Crop Fix (v0.4.3)
 
 - **Version & Assets**: `APP_VERSION` is `0.4.3` (`?v=0.4.3` cache-busting on CSS/JS). No SQL migration is required.

@@ -208,9 +208,9 @@ function render_process(array $arguments, ?string $directory, float $deadline, ?
                     'memory_resource',
                     'Rendering ran out of server memory or process limits. Try Hard cut transition or lower resolution.'
                 ],
-                (bool) preg_match('/Unknown encoder|No such filter|Filter not found|Option not found|Error initializing filter/i', $diagnostic) => [
+                (bool) preg_match('/Unknown encoder|No such filter|Filter not found|Option not found|Error initializing filter|Error reinitializing filters|Failed to configure output pad|constant frame rate|Error configuring filter|Parsed_xfade/i', $diagnostic) => [
                     'unsupported_filter',
-                    'An encoder or filter is missing or incompatible. Run the Rendering Environment test.'
+                    'A video filter or transition could not be configured (such as frame rate or format mismatch). Check Failure Details and Render Settings.'
                 ],
                 (bool) preg_match('/invalid data|error while decoding|moov atom not found|Could not find codec parameters|Error opening input/i', $diagnostic) => [
                     'invalid_media',

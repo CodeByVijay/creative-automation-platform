@@ -1,5 +1,19 @@
 # Development Progress
 
+## Phase 4.1.4 — FFmpeg 7.1.6 Crossfade Constant Frame Rate Fix (v0.4.4)
+
+- **Root Cause & Filtergraph Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:
+  - In `render_stage_video()`, FFmpeg 7.1.6 rejected `xfade` on Scene 2 Pass 2 (`[Parsed_xfade_8] The inputs needs to be a constant frame rate; current rate of 1/0 is invalid`, exit code `234`) because `trim=end_frame=1,tpad=stop_mode=clone:stop_duration=...` followed by `settb=AVTB` left the outgoing stream with `frame_rate = 1/0`.
+  - Updated both `[incoming]` and `[outgoing]` to apply `fps=$fps,format=yuv420p,setsar=1,settb=1/$fps,setpts=PTS-STARTPTS` (with `setpts=PTS-STARTPTS` before `trim=end_frame=1` on `[1:v]`), using the configured `$fps` dynamically so both inputs share identical constant frame rate, `yuv420p` pixel format, `1:1` SAR, `1/$fps` timebase, and zero-based PTS without adding threads or extra passes.
+- **Diagnostic Classification & Rounding ([includes/render_config.php](file:///var/www/html/creativeops-studio/includes/render_config.php), [rendering/worker.php](file:///var/www/html/creativeops-studio/rendering/worker.php))**:
+  - Updated `render_process()` to classify `constant frame rate`, `Failed to configure output pad`, `Error reinitializing filters`, and `Parsed_xfade` errors as `unsupported_filter` with an actionable message.
+  - Rounded diagnostic `duration` and `voice_seconds` (2 decimals) and `trim_start`/`trim_end` (3 decimals) in `render-logs/job-<id>.json` without altering internal `$snapshot` timing.
+- **Verification**:
+  - PHP 8.5.4 syntax lint (`php -l`) passed on all modified PHP files.
+  - Production regression test with FFmpeg 8.0.1 (`1080x1920`, `25 FPS`, 1 thread, three `1920x1080` clips at `30 FPS`, VFR `23.976 FPS`, and `60 FPS`, Fit/Crop `199`/`198`/`199` frames, `0.4s` Crossfade, Modern Bold Hindi/English subtitles, QR + PNG logo branding, `23.84s` WAV narration) completed in `18.88s` (`409.8 MiB` peak RSS, `cut_fallback = 0`) and `ffprobe` verified `h264`, `1080x1920`, `yuv420p`, `25/1` constant FPS, `596` frames, `23.840000s` video, and `aac` `23.840000s` audio.
+  - Verified `render_process()` classifies the exact FFmpeg 7.1.6 `xfade` CFR stderr (`exit = 234`) as `unsupported_filter`.
+  - **Environment Limitations**: Live FFmpeg 7.1.6 and `qrencode` 4.1.1 are not installed in this sandbox; production retry of Job #1 on FFmpeg 7.1.6 remains to be confirmed after deployment.
+
 ## Phase 4.1.3 — Render Diagnostics, Retry & Preview Crop Fix (v0.4.3)
 
 - **Root Cause & Memory Fix ([includes/render_engine.php](file:///var/www/html/creativeops-studio/includes/render_engine.php))**:
