@@ -721,6 +721,10 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     function showGenerationStatus(message, style) {
+        if (window.CreativeOps && window.CreativeOps.renderAlert) {
+            window.CreativeOps.renderAlert(generationStatus, style, message);
+            return;
+        }
         generationStatus.className = 'alert alert-' + style + ' small';
         generationStatus.textContent = message;
         generationStatus.hidden = false;

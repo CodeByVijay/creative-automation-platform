@@ -38,9 +38,13 @@ function initStudioVoiceover(studio) {
         node.replaceChildren();
         if (message) {
             const notice = document.createElement('div');
-            notice.className = 'alert alert-' + tone + ' mb-0';
-            notice.textContent = message;
             node.append(notice);
+            if (window.CreativeOps?.renderAlert) {
+                window.CreativeOps.renderAlert(notice, tone, message);
+            } else {
+                notice.className = 'alert alert-' + tone + ' mb-0';
+                notice.textContent = message;
+            }
         }
     }
 

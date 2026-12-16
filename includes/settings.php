@@ -197,10 +197,14 @@ function settings_error(Throwable $error): string
     return 'Your changes could not be saved. Please try again.';
 }
 
-function settings_alert(string $error): void
+function settings_alert(string $error, string $heading = 'Action could not be completed'): void
 {
     if ($error !== '') {
-        echo '<div class="alert alert-danger small" role="alert">' . e($error) . '</div>';
+        echo '<div class="alert alert-danger alert-dismissible fade show small d-flex align-items-start gap-2" role="alert" data-co-alert="error">'
+            . '<i class="bi bi-x-circle-fill fs-5 flex-shrink-0" aria-hidden="true"></i>'
+            . '<div class="flex-grow-1"><div class="fw-semibold">' . e($heading) . '</div><div>' . e($error) . '</div></div>'
+            . '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>'
+            . '</div>';
     }
 }
 

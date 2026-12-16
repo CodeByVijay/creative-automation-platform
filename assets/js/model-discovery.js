@@ -24,19 +24,21 @@ $(function () {
         const view = $('#viewAvailableModels');
         button.prop('disabled', true);
         result.removeClass('alert-danger alert-success alert-warning').addClass('alert-info').prop('hidden', false);
-        status.text('Checking the saved model endpoint…');
+        status.html('<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Checking the saved model endpoint…');
         view.prop('hidden', true);
         requestModels(testForm.attr('action'), testForm.find('[name=id]').val(), testForm.find('[name=csrf_token]').val(), true)
             .done(function (response) {
                 const count = response.models.length;
                 result.removeClass('alert-info').addClass('alert-success');
-                status.text('Connected. ' + count + (count === 1 ? ' model available.' : ' models available.'));
+                status.html('<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i><strong>Connected:</strong> ' + count + (count === 1 ? ' model available.' : ' models available.'));
                 view.prop('hidden', false);
             })
             .fail(function (response) {
                 const unsupported = response.responseJSON?.unsupported;
                 result.removeClass('alert-info').addClass(unsupported ? 'alert-warning' : 'alert-danger');
-                status.text((unsupported ? 'Connection not verified. ' : 'Connection failed. ') + discoveryError(response));
+                const icon = unsupported ? 'bi-exclamation-triangle-fill' : 'bi-x-circle-fill';
+                const heading = unsupported ? 'Connection not verified: ' : 'Connection failed: ';
+                status.empty().append($('<i>', {class: 'bi ' + icon + ' me-1', 'aria-hidden': 'true'}), $('<strong>').text(heading), document.createTextNode(discoveryError(response)));
             })
             .always(function () {
                 button.prop('disabled', false);
@@ -109,7 +111,7 @@ $(function () {
             return;
         }
         fetchButton.prop('disabled', true);
-        status.text('Fetching models…');
+        status.attr('class', 'form-text text-info mt-0').html('<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Fetching models…');
         request = requestModels(discovery.attr('data-url'), provider.val(), token, refresh)
             .done(function (response) {
                 const fragment = document.createDocumentFragment();
@@ -135,12 +137,17 @@ $(function () {
                 options.append(fragment);
                 const count = catalog.size;
                 picker.prop({hidden: count === 0, open: count > 0});
-                status.text(count ? count + (count === 1 ? ' model available.' : ' models available.') : 'The provider returned an empty model list.');
+                if (count) {
+                    status.attr('class', 'form-text text-success mt-0').html('<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>' + count + (count === 1 ? ' model available.' : ' models available.'));
+                } else {
+                    status.attr('class', 'form-text text-warning-emphasis mt-0').html('<i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>The provider returned an empty model list.');
+                }
                 filterModels();
             })
             .fail(function (response, reason) {
                 if (reason !== 'abort') {
-                    status.text(discoveryError(response));
+                    status.attr('class', 'alert alert-danger small py-2 px-3 mt-2 mb-0 d-flex align-items-center gap-2').empty()
+                        .append($('<i>', {class: 'bi bi-x-circle-fill flex-shrink-0', 'aria-hidden': 'true'}), $('<span>').text(discoveryError(response)));
                 }
             })
             .always(function () {

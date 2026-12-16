@@ -48,6 +48,63 @@
         },
 
         /**
+         * Render a consistent Bootstrap 5 alert with icon, heading, and safe text.
+         * @param {HTMLElement|null} el
+         * @param {'danger'|'warning'|'success'|'info'|'loading'|''} tone
+         * @param {string} message
+         * @param {string} [heading]
+         */
+        renderAlert: function (el, tone, message, heading) {
+            if (!el) {
+                return;
+            }
+            if (!message) {
+                el.hidden = true;
+                el.replaceChildren();
+                return;
+            }
+            var map = {
+                danger: { cls: 'alert-danger', icon: 'bi-x-circle-fill', title: 'Error' },
+                warning: { cls: 'alert-warning', icon: 'bi-exclamation-triangle-fill', title: 'Warning' },
+                success: { cls: 'alert-success', icon: 'bi-check-circle-fill', title: 'Success' },
+                info: { cls: 'alert-info', icon: 'bi-info-circle-fill', title: 'Information' },
+                loading: { cls: 'alert-info', icon: '', title: 'Processing' }
+            };
+            var cfg = map[tone] || map.info;
+            el.hidden = false;
+            el.className = 'alert ' + cfg.cls + ' small d-flex align-items-start gap-2 mb-3';
+            el.setAttribute('role', tone === 'danger' || tone === 'warning' ? 'alert' : 'status');
+            el.replaceChildren();
+
+            if (tone === 'loading') {
+                var spin = document.createElement('span');
+                spin.className = 'spinner-border spinner-border-sm flex-shrink-0 mt-1';
+                spin.setAttribute('aria-hidden', 'true');
+                el.appendChild(spin);
+            } else {
+                var icon = document.createElement('i');
+                icon.className = 'bi ' + cfg.icon + ' fs-6 flex-shrink-0';
+                icon.setAttribute('aria-hidden', 'true');
+                el.appendChild(icon);
+            }
+
+            var body = document.createElement('div');
+            body.className = 'flex-grow-1 text-break';
+            var titleEl = document.createElement('div');
+            titleEl.className = 'fw-semibold';
+            titleEl.textContent = heading || cfg.title;
+            var msgEl = document.createElement('div');
+            msgEl.textContent = message;
+            body.appendChild(titleEl);
+            body.appendChild(msgEl);
+            el.appendChild(body);
+
+            if (tone === 'danger' || tone === 'warning') {
+                el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }
+        },
+
+        /**
          * Initialize Select2 on eligible select controls within a container.
          * Skips simple <=2 option selects unless explicitly opted in via data-select2="true".
          */
@@ -147,6 +204,46 @@
             e.preventDefault();
             var label = $(this).data('unavailable-action') || 'This action';
             window.CreativeOps.toast(label + ' is not available yet.', 'info');
+        });
+
+        // Scroll server-rendered error alert into view on load.
+        var serverErr = document.querySelector('[data-co-alert="error"]');
+        if (serverErr) {
+            serverErr.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+
+        // Inline field validation feedback below invalid controls and open collapsed <details>.
+        document.addEventListener('invalid', function (event) {
+            var target = event.target;
+            if (!target || !target.classList) {
+                return;
+            }
+            var details = target.closest('details');
+            if (details) {
+                details.open = true;
+            }
+            target.classList.add('is-invalid');
+            var parent = target.parentElement;
+            if (parent) {
+                var fb = parent.querySelector('.invalid-feedback[data-co-inline]');
+                if (!fb) {
+                    fb = document.createElement('div');
+                    fb.className = 'invalid-feedback';
+                    fb.setAttribute('data-co-inline', '1');
+                    parent.appendChild(fb);
+                }
+                fb.textContent = target.validationMessage || 'Please enter a valid value.';
+            }
+        }, true);
+
+        $(document).on('input change', '.is-invalid', function () {
+            if (this.checkValidity()) {
+                this.classList.remove('is-invalid');
+                var fb = this.parentElement ? this.parentElement.querySelector('.invalid-feedback[data-co-inline]') : null;
+                if (fb) {
+                    fb.remove();
+                }
+            }
         });
     });
 })(jQuery);

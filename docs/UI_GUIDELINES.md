@@ -30,3 +30,8 @@
   - Provide searchable dropdowns (local Select2) wherever supported values are known, plus verified official documentation and API key creation links.
   - Provide smart presets and a **Reset to Recommended Defaults** button (with confirmation) that never overwrites saved settings without user action.
   - Explain pricing units (per 1M tokens, per 1K characters, per request), budget limits, and expected API costs in plain language, with step-by-step setup guidance.
+
+## Notification, Alert & Validation Standards
+- **Consistent Alert Hierarchy**: Use `settings_alert()` in PHP and `window.CreativeOps.renderAlert()` in JS so every error (`alert-danger` + `bi-x-circle-fill`), warning (`alert-warning` + `bi-exclamation-triangle-fill`), success (`alert-success` + `bi-check-circle-fill`), info (`alert-info` + `bi-info-circle-fill`), and processing state (`spinner-border spinner-border-sm`) has an icon, clear heading, and actionable guidance.
+- **Inline Validation & Focus**: Show field errors directly below invalid inputs, expand collapsed `<details>` containing errors, and scroll to/focus the active error.
+- **Persistence & Modal Safety**: Keep important errors visible until resolved or dismissed (do not rely solely on auto-hiding toasts), keep modal errors inside the modal without closing it, and only show success after confirmed backend completion.

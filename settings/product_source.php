@@ -407,10 +407,17 @@ $activePage = 'set_product';
 include __DIR__ . '/../includes/header.php';
 settings_alert($error);
 if ($inspectMessage !== ''): ?>
-    <div class="alert alert-success small" role="status"><?= e($inspectMessage) ?></div>
+    <div class="alert alert-success alert-dismissible fade show small d-flex align-items-start gap-2" role="status">
+        <i class="bi bi-check-circle-fill fs-5 flex-shrink-0" aria-hidden="true"></i>
+        <div class="flex-grow-1"><div class="fw-semibold">Metadata Updated</div><div><?= e($inspectMessage) ?></div></div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
 <?php endif;
 if ($catalogStatusError !== ''): ?>
-    <div class="alert alert-warning small" role="alert"><i class="bi bi-exclamation-triangle me-1"></i><?= e($catalogStatusError) ?></div>
+    <div class="alert alert-warning small d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-exclamation-triangle-fill fs-5 flex-shrink-0" aria-hidden="true"></i>
+        <div><div class="fw-semibold">Catalog Connection Warning</div><div><?= e($catalogStatusError) ?></div></div>
+    </div>
 <?php endif;
 if ($grantMode === 'database'): ?>
     <div class="alert alert-info small" role="status">

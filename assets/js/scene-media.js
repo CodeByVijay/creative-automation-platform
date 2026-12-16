@@ -55,9 +55,27 @@ function initSceneMedia(studio) {
     }
 
     function notice(message, tone) {
+        if (window.CreativeOps?.renderAlert) {
+            window.CreativeOps.renderAlert(status, tone, message);
+            return;
+        }
         status.hidden = !message;
         status.className = 'alert alert-' + tone + ' mb-3';
         status.textContent = message;
+    }
+
+    function setPickerStatus(message, tone = 'info', heading = '') {
+        if (!message) {
+            pickerStatus.hidden = true;
+            pickerStatus.replaceChildren();
+            return;
+        }
+        if (window.CreativeOps?.renderAlert) {
+            window.CreativeOps.renderAlert(pickerStatus, tone, message, heading);
+            return;
+        }
+        pickerStatus.hidden = false;
+        pickerStatus.textContent = message;
     }
 
     function key() {
@@ -343,7 +361,8 @@ function initSceneMedia(studio) {
         currentPage = null;
         if (query !== undefined) search.value = query;
         results.replaceChildren();
-        pickerStatus.textContent = '';
+        pickerStatus.hidden = true;
+        pickerStatus.replaceChildren();
         moreButton.hidden = true;
         updateFilters();
     }
@@ -380,7 +399,7 @@ function initSceneMedia(studio) {
     function showResults(page, append = false) {
         currentPage = page;
         if (!append) results.replaceChildren();
-        pickerStatus.textContent = page.items.length ? '' : 'No matches on this page. Try another search or media source.';
+        setPickerStatus(page.items.length ? '' : 'No matches on this page. Try another search or media source.', 'info', 'No Results');
         page.items.forEach(item => {
             const source = page.tab;
             const isStock = source === 'image' || source === 'video';
@@ -395,7 +414,8 @@ function initSceneMedia(studio) {
                 : previewElement('image', item.preview, title);
             if (preview) card.append(preview);
             const label = document.createElement('p');
-            label.className = 'small fw-semibold text-break mt-2 mb-1';
+            label.className = 'small fw-semibold text-break mt-2 mb-1 co-media-title-clamp';
+            label.title = title;
             label.textContent = title;
             const meta = document.createElement('p');
             meta.className = 'small mb-1 text-muted text-break';
@@ -436,12 +456,11 @@ function initSceneMedia(studio) {
                 card.append(note);
             }
             const button = document.createElement('button');
-            const selected = activeScene()?.media_id && [item.asset_id, isLibrary ? item.id : 0].map(Number).includes(Number(activeScene().media_id));
+            const selected = Boolean(activeScene()?.media_id && [item.asset_id, isLibrary ? item.id : 0].map(Number).includes(Number(activeScene().media_id)));
             button.type = 'button';
-            button.className = 'btn btn-outline-primary w-100 mt-1';
-            button.textContent = selected ? 'Selected' : ((isLibrary || item.asset_id) ? 'Select Media' : 'Save & Select');
-            button.disabled = Boolean(selected);
-            button.addEventListener('click', () => chooseItem(item, page));
+            button.dataset.defaultLabel = (isLibrary || item.asset_id) ? 'Select Media' : 'Save & Select';
+            applyCardState(card, button, selected);
+            button.addEventListener('click', () => chooseItem(item, page, button, card));
             card.append(button);
             results.append(card);
         });
@@ -456,13 +475,13 @@ function initSceneMedia(studio) {
         submit.disabled = true;
         moreButton.hidden = true;
         const requestTab = tab;
-        pickerStatus.textContent = 'Searching…';
+        setPickerStatus('Searching media…', 'loading', 'Searching');
         try {
             const result = await lookup(requestTab, scene, search.value, page);
             if (requestId === searchRequest) showResults(result, page > 1);
         } catch (error) {
             if (requestId === searchRequest) {
-                pickerStatus.textContent = error.message;
+                setPickerStatus(error.message, 'danger', 'Media Search Failed');
                 moreButton.hidden = true;
             }
         } finally {
@@ -488,7 +507,21 @@ function initSceneMedia(studio) {
         Object.assign(scene, {media_id: null, approved: false, trim_start: 0, trim_end: null, kind: null, title: '', width: 0, height: 0});
         updateFilters();
         renderScenes();
-        pickerStatus.textContent = 'Selection cleared. Save the media plan to keep this change.';
+        setPickerStatus('Selection cleared. Save the media plan to keep this change.', 'info', 'Selection Cleared');
+    }
+
+    function applyCardState(card, button, isSelected) {
+        if (isSelected) {
+            card.classList.add('co-media-card-selected');
+            button.className = 'btn btn-success w-100 mt-2 co-media-select-btn';
+            button.innerHTML = '<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>Selected';
+            button.disabled = true;
+        } else {
+            card.classList.remove('co-media-card-selected');
+            button.className = 'btn btn-outline-primary w-100 mt-2 co-media-select-btn';
+            button.textContent = button.dataset.defaultLabel || 'Save & Select';
+            button.disabled = false;
+        }
     }
 
     function assign(scene, item, product) {
@@ -503,24 +536,55 @@ function initSceneMedia(studio) {
         else closeAfterShowing = true;
     }
 
-    async function chooseItem(item, page) {
+    async function chooseItem(item, page, button, card) {
         const scene = activeScene();
         if (!scene || copying || saving) return;
         if (Number(scene.approved) && !window.confirm('Replace the approved media for this scene?')) return;
         copying = true;
         syncTimeline();
-        pickerStatus.textContent = 'Preparing selected media…';
+        const isDirectSelect = page.tab === 'library' || Boolean(item.asset_id);
+        const allButtons = Array.from(results.querySelectorAll('.co-media-select-btn'));
+        allButtons.forEach(btn => { btn.disabled = true; });
+        button.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>'
+            + (isDirectSelect ? 'Selecting...' : 'Downloading...');
+        setPickerStatus(isDirectSelect ? 'Selecting media…' : 'Downloading and saving media…', 'loading', isDirectSelect ? 'Selecting Media' : 'Downloading Media');
         try {
-            if (page.tab === 'library') assign(scene, item);
-            else if (page.tab === 'products') {
+            let assignedAsset = item;
+            if (page.tab === 'library') {
+                assign(scene, item);
+            } else if (page.tab === 'products') {
                 const data = await request('product_copy', {product_id: item.product, image_id: item.id});
+                if (!data?.asset?.id) throw new Error('The selected product image could not be saved.');
+                item.asset_id = data.asset.id;
+                assignedAsset = data.asset;
                 assign(scene, data.asset, item.product);
             } else {
                 const data = await request('stock_copy', {cache: page.cache, stock_id: item.id, aspect: studio.aspect.value});
+                if (!data?.asset?.id) throw new Error('The selected stock asset could not be saved.');
+                item.asset_id = data.asset.id;
+                assignedAsset = data.asset;
                 assign(scene, data.asset);
             }
+            results.querySelectorAll('article.co-media-card-selected').forEach(prevCard => {
+                const prevBtn = prevCard.querySelector('.co-media-select-btn');
+                if (prevBtn && prevBtn !== button) applyCardState(prevCard, prevBtn, false);
+            });
+            button.dataset.defaultLabel = 'Select Media';
+            applyCardState(card, button, true);
+            const okMsg = 'Media assigned: ' + (assignedAsset.title || 'Selected asset');
+            notice(okMsg, 'success');
+            if (window.CreativeOps?.toast) window.CreativeOps.toast(okMsg, 'success');
         } catch (error) {
-            pickerStatus.textContent = error.message;
+            const errText = error.message || 'Unable to select media. Please try again.';
+            setPickerStatus(errText, 'danger', 'Media Selection Failed');
+            if (window.CreativeOps?.toast) window.CreativeOps.toast(errText, 'danger');
+            allButtons.forEach(btn => {
+                const parentCard = btn.closest('article');
+                if (parentCard && !parentCard.classList.contains('co-media-card-selected')) {
+                    btn.disabled = false;
+                }
+            });
+            applyCardState(card, button, false);
         } finally {
             copying = false;
             syncTimeline();

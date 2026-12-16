@@ -48,6 +48,16 @@ Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
 - Provide a **Reset to Recommended Defaults** action with confirmation on configuration forms, without auto-saving or clearing saved credentials.
 - Explain pricing units, budget limits, and expected API costs in plain language, and provide step-by-step setup guidance.
 
+## 8. Notification, Alert & Validation Standards (All Phases)
+- Use consistent Bootstrap 5 alerts, Bootstrap Icons, and `window.CreativeOps.toast()` / `window.CreativeOps.renderAlert()` across all pages:
+  - **Errors**: Red `alert-danger` with `bi-x-circle-fill`, a clear heading, and an actionable message.
+  - **Warnings**: Amber `alert-warning` with `bi-exclamation-triangle-fill`.
+  - **Success**: Green `alert-success` with `bi-check-circle-fill`.
+  - **Information**: Blue `alert-info` with `bi-info-circle-fill`.
+  - **Processing**: `spinner-border spinner-border-sm` with clear status text and disabled trigger button.
+- Display field validation errors directly below the relevant field (`is-invalid` + `.invalid-feedback`), open collapsed `<details>` when needed, and scroll to or focus the first error.
+- Keep important errors visible until resolved or dismissed (never toast-only), keep modal errors visible inside the modal without closing it, and never display success when a backend request fails.
+
 ## 7. Simple Deployment
 - Support standard cPanel shared hosting (PHP 8.3+, MySQL 8.x, Apache) without custom Apache instances, custom ports, Node.js, Composer, or mandatory SSH/environment variables.
 - Use `config/private.php` (with `config/private.sample.php` as template) and project-local `storage/`. Automatically generate and persist `encryption_key` during initial setup if missing (never regenerate an existing key), while preserving optional legacy fallback for existing installations.

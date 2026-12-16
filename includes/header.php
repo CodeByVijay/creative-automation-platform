@@ -60,7 +60,11 @@ $fullTitle = $pageTitle === APP_NAME ? APP_NAME : $pageTitle . ' — ' . APP_NAM
         <div class="co-main-scroll" id="coMainScroll">
             <main class="co-main-content flex-grow-1">
                 <?php if (isset($_SESSION['success'])): ?>
-                    <div class="alert alert-success py-2 small" role="status"><?= e($_SESSION['success']) ?></div>
+                    <div class="alert alert-success alert-dismissible fade show py-2 small d-flex align-items-center gap-2" role="status">
+                        <i class="bi bi-check-circle-fill flex-shrink-0" aria-hidden="true"></i>
+                        <span class="flex-grow-1"><?= e($_SESSION['success']) ?></span>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
                     <?php unset($_SESSION['success']); ?>
                 <?php endif; ?>
 <?php endif; ?>
