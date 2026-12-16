@@ -1,5 +1,10 @@
 # Development Progress
 
+## Phase 4.1 Readiness (Create Video Steps 3–6)
+
+- **Step 3–6 Wizard Readiness**: Added live selected-voiceover summary (`includes/voiceover_panel.php`, `assets/js/voiceover.js`), scene missing/unapproved/approved badges (`assets/js/scene-media.js`), full `brand_settings` loading, interactive Live Frame Preview (`Browser Preview (Not Final Render)` with scene switcher, media rendering, aspect ratio, frame fit, logo, subtitle styling, and CTA), and dynamic Step 6 Final Review with readiness checklist, recorded vs. estimated costs, and honest Phase 4.1 renderer notices (`videos/create.php`, `assets/css/app.css`).
+- **Verification**: `node --check` passed on `voiceover.js` and `scene-media.js`; `php -l` passed on `videos/create.php` and `includes/voiceover_panel.php`. Authenticated HTTP check against disposable MySQL 8.4.13 (`videos/create.php?draft=1`) returned HTTP `200` with zero PHP errors/warnings and verified saved brand data, logo/color rendering, selected voiceover (`Simran · 32.50s`), preview controls, and Step 6 summary/readiness states. Headless Chromium interactive testing was not run here (Chromium/Playwright is not installed in this sandbox).
+
 ## Pixabay download size and rendition fix
 
 - Reproduced the original error using a 1920×1080 fixture listed at 26.12 MiB (27,388,805 bytes), a 30 MiB provider cap, a 2,048 MiB provider storage quota, an empty library and sufficient test disk space. The 25 MiB workspace file cap triggered the metadata preflight before any CDN request. The original error identified that preflight branch. Production workspace settings, storage balances and the original CDN response were outside verification.

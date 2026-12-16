@@ -94,6 +94,12 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
             <?php else: ?>
                 <div class="col-12"><p class="alert alert-light border mb-0">Enable a compatible Text-to-Speech provider and add a voice in the Voice Library to generate audio.</p></div>
             <?php endif; ?>
+            <div class="col-12">
+                <div id="selectedVoiceoverSummary" class="alert alert-warning small d-flex align-items-start gap-2 mb-0" role="status">
+                    <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+                    <div><strong>No voiceover selected.</strong> Generate or select a ready voiceover below before moving to Step 4 and Step 6.</div>
+                </div>
+            </div>
             <div class="col-12" id="voiceoverStatus" role="status" hidden></div>
             <div class="col-12" id="voicePreview" hidden>
                 <h3 class="h6 mb-2">Voice Preview</h3>

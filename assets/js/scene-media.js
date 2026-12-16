@@ -191,8 +191,30 @@ function initSceneMedia(studio) {
         Array.from(list.children).forEach((card, index) => {
             const scene = scenes[index];
             const end = start + (Number(scene.duration) || 0);
-            card.querySelector('[data-scene-heading]').textContent = 'Scene ' + (index + 1) + ' · '
+            const headingEl = card.querySelector('[data-scene-heading]');
+            headingEl.textContent = 'Scene ' + (index + 1) + ' · '
                 + displayTime(start) + '–' + displayTime(end) + ' · ' + (Number(scene.duration) || 0) + ' s';
+
+            let stateBadge = card.querySelector('[data-scene-state-badge]');
+            if (!stateBadge) {
+                stateBadge = document.createElement('span');
+                stateBadge.setAttribute('data-scene-state-badge', '1');
+                headingEl.insertAdjacentElement('afterend', stateBadge);
+            }
+            card.classList.remove('border-warning', 'border-success');
+            if (!scene.media_id) {
+                card.classList.add('border-warning');
+                stateBadge.className = 'badge text-bg-warning ms-2';
+                stateBadge.textContent = 'Missing media';
+            } else if (!Number(scene.approved)) {
+                stateBadge.className = 'badge text-bg-secondary ms-2';
+                stateBadge.textContent = 'Unapproved';
+            } else {
+                card.classList.add('border-success');
+                stateBadge.className = 'badge text-bg-success ms-2';
+                stateBadge.textContent = 'Approved';
+            }
+
             card.querySelector('[data-keyword-suggestion]').textContent =
                 suggestedWords(scene).length ? 'Suggested search · ' + suggestedWords(scene).join(' ') : '';
             const warning = card.querySelector('[data-media-warning]');
@@ -224,6 +246,9 @@ function initSceneMedia(studio) {
         field('mediaTimingWarning').hidden = !alerts.length;
         saveButton.disabled = saving || copying;
         batchButton.disabled = batch || copying || saving || !scenes.length;
+        document.dispatchEvent(new CustomEvent('studio:media-updated', {
+            detail: { scenes: scenes.map(s => ({...s})), totalDuration: start }
+        }));
     }
 
     function contextChanged() {

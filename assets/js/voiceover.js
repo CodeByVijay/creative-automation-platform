@@ -223,6 +223,43 @@ function initStudioVoiceover(studio) {
             history.append(item);
         });
         showDurationWarnings();
+        const summaryEl = field('selectedVoiceoverSummary');
+        const selectedClip = records.find(row => Number(row.selected) && row.status === 'ready') || null;
+        if (summaryEl) {
+            if (selectedClip) {
+                summaryEl.className = 'alert alert-success small d-flex align-items-start gap-2 mb-0';
+                summaryEl.replaceChildren();
+                const icon = document.createElement('i');
+                icon.className = 'bi bi-check-circle-fill flex-shrink-0 mt-1';
+                icon.setAttribute('aria-hidden', 'true');
+                const body = document.createElement('div');
+                const strong = document.createElement('strong');
+                strong.textContent = 'Selected Voiceover: ';
+                body.append(
+                    strong,
+                    document.createTextNode(
+                        selectedClip.voice_name + ' · ' + Number(selectedClip.duration_seconds).toFixed(2) + ' s'
+                        + ' · Recorded cost ' + money(selectedClip.cost_inr)
+                    )
+                );
+                summaryEl.append(icon, body);
+            } else {
+                summaryEl.className = 'alert alert-warning small d-flex align-items-start gap-2 mb-0';
+                summaryEl.replaceChildren();
+                const icon = document.createElement('i');
+                icon.className = 'bi bi-exclamation-triangle-fill flex-shrink-0 mt-1';
+                icon.setAttribute('aria-hidden', 'true');
+                const body = document.createElement('div');
+                const strong = document.createElement('strong');
+                strong.textContent = 'No voiceover selected. ';
+                body.append(strong, document.createTextNode('Generate or select a ready voiceover below before moving to Step 4 and Step 6.'));
+                summaryEl.append(icon, body);
+            }
+        }
+        const recordedVoiceCost = records.reduce((sum, row) => sum + (row.usage_status === 'failed' ? 0 : Number(row.cost_inr || 0)), 0);
+        document.dispatchEvent(new CustomEvent('studio:voiceover-summary', {
+            detail: { selected: selectedClip, recordedCost: recordedVoiceCost, recordsCount: records.length }
+        }));
     }
 
     function showDurationWarnings() {

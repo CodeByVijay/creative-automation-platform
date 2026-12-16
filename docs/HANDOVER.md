@@ -1,5 +1,13 @@
 # Agent Handover
 
+## Phase 4.1 Readiness (Create Video Steps 3–6)
+
+- **Step 3 Voiceover Verification (`includes/voiceover_panel.php`, `assets/js/voiceover.js`)**: Added `#selectedVoiceoverSummary` showing the active selected voiceover (`voice_name`, `duration_seconds`, recorded `cost_inr`) or a clear warning when none is selected, persisting across reloads via `voiceover_history()` (`selected DESC, id DESC`). Dispatches `studio:voiceover-summary` for Live Frame Preview and Step 6.
+- **Step 4 Scene Media Verification (`assets/js/scene-media.js`)**: Highlighted missing-media scenes (`border-warning` + `Missing media` badge), unapproved scenes (`Unapproved` badge), and approved scenes (`border-success` + `Approved` badge), dispatching `studio:media-updated` for real-time preview and review sync.
+- **Step 5 Branding & Live Frame Preview (`videos/create.php`, `assets/css/app.css`)**: Loaded full `brand_settings` (`business_name`, `website_url`, `primary_color`, `secondary_color`, `cta`, `contact`, `subtitle_style`, `logo_url`) with zero hardcoded branding. Upgraded `#phonePreviewFrame` into a `Browser Preview (Not Final Render)` with scene switching (`#previewSceneSelect`), actual scene media (`libraries/media_file.php?id=...`) respecting aspect ratio (`9:16`, `1:1`, `16:9`) and frame fit (`fit` / `crop`), logo, subtitle styling, and CTA color.
+- **Step 6 Final Review (`videos/create.php`)**: Replaced static `Ready to Queue` with a dynamic readiness checklist (`Incomplete` vs. `Specs Ready · Renderer Pending (Phase 4.1)`), campaign/voiceover/scene/branding summaries, recorded vs. estimated API costs, and honest `Render Now (Phase 4.1)` / `Schedule Render (Phase 4.1)` notices.
+- **Handover to Codex for Phase 4.1**: Implement FFmpeg render manifest generation, queue table/worker (`render_jobs`), background execution, and MP4 download endpoint using the persisted `script_drafts`, `voiceover_generations` (`selected = 1`), `campaign_media_plans` / `campaign_media_scenes`, `media_assets`, and `brand_settings`.
+
 ## Pixabay download size and rendition fix
 
 - **Settings → General → Maximum Media File** applies to library uploads and remote downloads. For stock, the effective cap is the smallest of the workspace and provider per-file settings, remaining workspace and provider storage, and available server disk space after the 16 MiB reserve. The workspace setting seeded by Phase 3.3 is 25 MiB, which can reject a 26.12 MiB video even with a 30 MiB provider cap. The reported error was reproduced before the CDN request. Production settings and filesystem headroom require a hosting check.
