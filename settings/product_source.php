@@ -435,10 +435,10 @@ if ($grantMode === 'database'): ?>
         <div id="step1Body" class="collapse show">
             <div class="co-card-body row g-3">
             <?php
-            settings_input('db_host', 'Database Host *', $form['db_host'], 'text', 'maxlength="253" required placeholder="127.0.0.1"');
-            settings_input('db_port', 'Database Port *', $form['db_port'], 'number', 'min="1" max="65535" required');
-            settings_input('db_name', 'Database Name *', $form['db_name'], 'text', 'maxlength="64" required placeholder="ecommerce_catalog"');
-            settings_input('db_username', 'Read-Only Username *', $form['db_username'], 'text', 'maxlength="128" required placeholder="catalog_ro"');
+            settings_input('db_host', 'Database Host *', $form['db_host'], 'text', 'maxlength="253" required placeholder="127.0.0.1"', 'Use 127.0.0.1 for same-server cPanel/local MySQL.');
+            settings_input('db_port', 'Database Port *', $form['db_port'], 'number', 'min="1" max="65535" required', 'Default MySQL port is 3306 (range: 1–65535).');
+            settings_input('db_name', 'Database Name *', $form['db_name'], 'text', 'maxlength="64" required placeholder="ecommerce_catalog"', 'Exact database name (on cPanel, include your account prefix).');
+            settings_input('db_username', 'Read-Only Username *', $form['db_username'], 'text', 'maxlength="128" required placeholder="catalog_ro"', 'Dedicated MySQL user with only SELECT permission.');
             settings_input('db_password', 'Database Password', '', 'password', 'maxlength="1024" autocomplete="new-password" placeholder="Enter read-only password"',
                 $passwordSaved ? 'Password saved. Leave blank to reuse it for this connection.' : 'Enter the password for the read-only account.');
             ?>

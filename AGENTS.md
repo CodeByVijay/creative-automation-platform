@@ -17,7 +17,7 @@ Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
 - Minimum `44px` touch targets, zero horizontal overflow, sticky bottom mobile nav (`< 992px`), collapsible desktop sidebar.
 
 ## 4. Security & Storage
-- Keep all required application configuration (`config/private.php`) and private storage (`storage/`) within the project directory, strictly blocked from direct HTTP access via `.htaccess` and ignored in `.gitignore`.
+- Keep application configuration (`config/private.php`) and operational storage (project-local `storage/` for sessions and logs) blocked from direct HTTP access via `.htaccess` and ignored in `.gitignore`. Store generated audio, downloaded stock assets and uploaded media outside all public document roots using the private `asset_storage_path` setting.
 - Never hardcode credentials, API keys, or `localhost`/production URLs. Use `BASE_PATH` / `app_url()`.
 - Never deploy, commit, push, or run paid API calls without explicit user approval.
 
@@ -36,6 +36,17 @@ Permanent instructions for all coding agents (Antigravity Gemini, Codex, etc.).
 - Use the existing provider presets and show credential and service fields only when relevant. Keep provider enablement distinct from a live connection test.
 - Keep catalog discovery and reads scoped to approved product objects with direct SELECT grants. Keep inspection credentials encrypted, short-lived, and bound to their connection.
 - Keep model discovery read-only. Require an explicit, single-use approval for AI generation, and use disposable fixtures for verification without sending credentials or briefs to live providers.
+
+## 7. Self-Explanatory Admin UI & Usability Standards (All Phases)
+- Every configuration screen must be self-explanatory for a non-technical administrator with no prior knowledge of AI APIs or technical setup.
+- Provide short, plain-language help text for every technical field, including recommended defaults, practical examples, and supported min/max ranges.
+- Clearly distinguish required fields (`*`) from optional fields (`(Optional)`).
+- Provide provider-specific and model-specific smart presets that populate editable recommended values without overwriting existing saved settings automatically.
+- Use searchable dropdowns (bundled local Select2) wherever supported values are known instead of manual text entry.
+- Include verified official provider documentation and API key creation links (never invent supported values, voice IDs, pricing, or capabilities).
+- Keep Advanced Settings collapsed by default (`<details>`), expanding automatically only when a validation error occurs inside them.
+- Provide a **Reset to Recommended Defaults** action with confirmation on configuration forms, without auto-saving or clearing saved credentials.
+- Explain pricing units, budget limits, and expected API costs in plain language, and provide step-by-step setup guidance.
 
 ## 7. Simple Deployment
 - Support standard cPanel shared hosting (PHP 8.3+, MySQL 8.x, Apache) without custom Apache instances, custom ports, Node.js, Composer, or mandatory SSH/environment variables.

@@ -25,6 +25,7 @@ include __DIR__ . '/../includes/header.php';
             <div class="d-flex flex-wrap gap-2">
                 <a class="btn btn-outline-primary" href="<?= e(app_url('videos/create.php?draft=' . $id)) ?>">Reopen</a>
                 <a class="btn btn-outline-secondary" href="<?= e(app_url('videos/create.php?draft=' . $id . '&step=3')) ?>">Voiceover</a>
+                <a class="btn btn-outline-secondary" href="<?= e(app_url('videos/create.php?draft=' . $id . '&step=4')) ?>">Scene Media</a>
             </div>
         </div>
         <details class="co-card-body">

@@ -26,6 +26,10 @@ include __DIR__ . '/../includes/header.php';
     <a href="<?= e(app_url('settings/api_configuration.php')) ?>" class="btn btn-outline-secondary align-content-center">API Configuration</a>
     <a href="<?= e(app_url('settings/ai_model.php')) ?>" class="btn btn-primary co-btn-primary"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add Model</a>
 </div>
+<div class="alert alert-light border small mb-3">
+    <div class="fw-semibold mb-1"><i class="bi bi-info-circle me-1 text-primary" aria-hidden="true"></i>How AI Models &amp; Token Pricing Work</div>
+    <p class="mb-0">Models generate your video scripts and storyboards. Pricing is set in <strong>INR per 1M tokens</strong> (1M tokens &approx; 750,000 words; a 35-second video script typically uses ~1,000&ndash;2,000 tokens). Click <strong>Add Model</strong>, pick your script provider, and use <strong>Fetch Models</strong> to import supported models without typing IDs manually.</p>
+</div>
 <div class="co-card mb-4">
     <div class="co-card-header"><h2 class="h6 fw-bold mb-0">Configured Models (<?= count($records) ?>)</h2></div>
     <div class="co-card-body">

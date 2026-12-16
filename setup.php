@@ -4,14 +4,15 @@
  *
  * Permanently disabled as soon as at least one administrator account exists.
  */
-require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/private_assets.php';
 
 $requiredTables = [
     'activity_logs', 'admin_users', 'ai_models', 'api_providers', 'api_usage_logs',
     'app_settings', 'brand_settings', 'login_attempts', 'product_source_config',
     'prompt_templates', 'script_drafts', 'script_versions', 'voice_configurations', 'voiceover_generations',
+    'media_assets', 'campaign_media_plans', 'campaign_media_scenes', 'stock_search_cache', 'media_usage_logs',
 ];
-$requiredExtensions = ['pdo_mysql', 'curl', 'sodium', 'mbstring', 'session', 'openssl'];
+$requiredExtensions = ['pdo_mysql', 'fileinfo', 'curl', 'sodium', 'mbstring', 'session', 'openssl'];
 
 $checks = [
     'php_version' => [
@@ -23,6 +24,11 @@ $checks = [
         'label' => 'Required PHP Extensions',
         'ok' => true,
         'detail' => 'All required extensions loaded',
+    ],
+    'private_assets' => [
+        'label' => 'Private Audio and Media Storage',
+        'ok' => false,
+        'detail' => 'Set asset_storage_path to a writable directory outside the website document root.',
     ],
     'http_protection' => [
         'label' => 'HTTP Access Protection (.htaccess)',
@@ -148,9 +154,20 @@ if ($rawConfig !== null) {
     }
 }
 
+if ($checks['private_config']['ok']) {
+    try {
+        private_asset_directory('', true);
+        $checks['private_assets']['ok'] = true;
+        $checks['private_assets']['detail'] = 'Private asset directory is writable and outside the website document root.';
+    } catch (InvalidArgumentException $error) {
+        $checks['private_assets']['detail'] = $error->getMessage();
+    }
+}
+
 $allReady = $checks['extensions']['ok']
     && $checks['http_protection']['ok']
     && $checks['private_config']['ok']
+    && $checks['private_assets']['ok']
     && $checks['database']['ok']
     && $checks['tables']['ok'];
 

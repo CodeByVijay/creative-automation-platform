@@ -174,7 +174,20 @@ settings_alert($error);
                 <?php csrf_field(); ?>
                 <input type="hidden" name="id" value="<?= $id ?>">
                 <input type="hidden" name="action" value="save" id="modelAction">
-                <?php settings_select('provider_id', 'Provider', $config['provider_id'], ['' => 'Choose a provider'] + $providers, 'required'); ?>
+                <?php settings_select('provider_id', 'Provider *', $config['provider_id'], ['' => 'Choose a provider'] + $providers, 'required'); ?>
+                <div class="col-12 p-3 rounded-3 bg-light border">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                        <label class="form-label small fw-semibold mb-0" for="modelParamPreset">Generation Parameter Preset (Optional)</label>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="resetModelDefaultsBtn">Reset to Recommended Defaults</button>
+                    </div>
+                    <select class="form-select" id="modelParamPreset" data-select2="false">
+                        <option value="">-- Keep current values --</option>
+                        <option value="balanced">Balanced Marketing Scripts (Recommended: Temp 0.70, 2,500 tokens)</option>
+                        <option value="creative">Creative &amp; Storytelling (Temp 0.90, 3,000 tokens)</option>
+                        <option value="structured">Strict / Structured Output (Temp 0.30, 2,500 tokens)</option>
+                    </select>
+                    <div class="form-text">Presets only adjust Generation Parameters below and never overwrite your model ID, name, or saved pricing.</div>
+                </div>
                 <?php if (!$id): ?>
                     <input type="hidden" name="models" id="selectedModels">
                     <div class="col-12" id="modelDiscovery" hidden data-url="<?= e(app_url('settings/model_discovery.php')) ?>"
@@ -198,28 +211,28 @@ settings_alert($error);
                 <fieldset class="col-12" id="modelIdentity">
                     <div class="row g-3">
                         <?php
-                        settings_input('model_code', 'Provider Model ID', $config['model_code'], 'text', 'maxlength="160" required');
-                        settings_input('name', 'Display Name', $config['name'], 'text', 'maxlength="100" required');
+                        settings_input('model_code', 'Provider Model ID *', $config['model_code'], 'text', 'maxlength="160" required placeholder="e.g., claude-3-5-sonnet"', 'Exact model identifier from your provider or Fetch Models.');
+                        settings_input('name', 'Display Name *', $config['name'], 'text', 'maxlength="100" required placeholder="e.g., Claude 3.5 Sonnet"', 'Friendly name shown in the Create Video wizard.');
                         ?>
                     </div>
                 </fieldset>
                 <p class="col-12 form-text mb-0" id="sharedModelSettings" hidden>Prices and generation settings apply to every selected model.</p>
                 <?php
                 settings_input('input_inr_per_million', 'Input (INR per 1M Tokens, Optional)', $config['input_inr_per_million'], 'number',
-                    'min="0" max="99999999" step="0.000001"', 'Leave blank when the price is unknown.');
+                    'min="0" max="99999999" step="0.000001" placeholder="e.g., 250.00"', 'Cost per 1,000,000 prompt tokens (0–99,999,999). Leave blank if unknown; generation requires a rate (enter 0 if free).');
                 settings_input('output_inr_per_million', 'Output (INR per 1M Tokens, Optional)', $config['output_inr_per_million'], 'number',
-                    'min="0" max="99999999" step="0.000001"', 'Leave blank when the price is unknown.');
+                    'min="0" max="99999999" step="0.000001" placeholder="e.g., 1250.00"', 'Cost per 1,000,000 generated tokens (0–99,999,999). Leave blank if unknown.');
                 settings_active((bool) $config['active']);
                 ?>
-                <details class="col-12"<?= $error !== '' ? ' open' : '' ?>>
-                    <summary class="co-settings-summary fw-semibold small">Generation Parameters</summary>
-                    <div class="row g-3 mt-0">
+                <details class="col-12 border rounded-3 p-3 bg-light"<?= $error !== '' ? ' open' : '' ?>>
+                    <summary class="co-settings-summary fw-semibold small">Generation Parameters (Advanced)</summary>
+                    <div class="row g-3 mt-1">
                         <?php
-                        settings_input('max_output_tokens', 'Output Token Limit', $config['max_output_tokens'], 'number',
-                            'min="100" max="8000" required');
+                        settings_input('max_output_tokens', 'Output Token Limit *', $config['max_output_tokens'], 'number',
+                            'min="100" max="8000" required', 'Supported: 100–8,000 tokens. Recommended: 2,500 for 30–60s scripts.');
                         settings_select('token_limit_param', 'Token Limit Field', $config['token_limit_param'], chat_token_limit_parameters());
                         settings_input('temperature', 'Temperature (Optional)', $config['temperature'], 'number',
-                            'min="0" max="2" step="0.01"', 'Leave blank to use the provider default.');
+                            'min="0" max="2" step="0.01" placeholder="0.70"', 'Supported: 0.00–2.00 (lower = consistent, higher = creative). Leave blank for provider default.');
                         ?>
                     </div>
                 </details>
@@ -232,4 +245,33 @@ settings_alert($error);
     </div>
 </div>
 <script defer src="<?= e(asset_url('js/model-discovery.js')) ?>"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var preset = document.getElementById('modelParamPreset');
+    var resetBtn = document.getElementById('resetModelDefaultsBtn');
+    var paramPresets = {
+        balanced: { max_output_tokens: '2500', token_limit_param: 'max_tokens', temperature: '0.70' },
+        creative: { max_output_tokens: '3000', token_limit_param: 'max_tokens', temperature: '0.90' },
+        structured: { max_output_tokens: '2500', token_limit_param: 'max_tokens', temperature: '0.30' }
+    };
+    function applyModelParams(values) {
+        document.getElementById('max_output_tokens').value = values.max_output_tokens;
+        document.getElementById('token_limit_param').value = values.token_limit_param;
+        document.getElementById('temperature').value = values.temperature;
+    }
+    if (preset) {
+        preset.addEventListener('change', function () {
+            if (paramPresets[preset.value]) applyModelParams(paramPresets[preset.value]);
+        });
+    }
+    if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+            if (confirm('Reset Generation Parameters to recommended defaults (2,500 tokens, max_tokens, temperature 0.70)?')) {
+                if (preset) preset.value = 'balanced';
+                applyModelParams(paramPresets.balanced);
+            }
+        });
+    }
+});
+</script>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

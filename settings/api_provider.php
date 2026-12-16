@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../integrations/openai_chat.php';
+require_once __DIR__ . '/../includes/stock_settings.php';
 $admin = require_admin();
 $db = main_database();
 $services = ['script' => 'Scripts & Storyboards', 'tts' => 'Text-to-Speech', 'stock' => 'Stock Media'];
@@ -20,7 +21,9 @@ $presets = [
         'auth_name' => '',
         'timeout_seconds' => 30,
         'price_unit' => 'per 1M tokens',
-        'hint' => 'Enter the gateway API key, then add a model under AI Models. Verify the URL against your account.',
+        'docs_url' => 'https://auvryn.online',
+        'key_url' => 'https://auvryn.online',
+        'hint' => 'Enter your gateway API key, save, then click Test Connection or add models under AI Models.',
     ],
     'sarvam' => [
         'label' => 'Sarvam AI — Voice Generation',
@@ -34,7 +37,9 @@ $presets = [
         'auth_name' => 'api-subscription-key',
         'timeout_seconds' => 30,
         'price_unit' => 'per 1K chars',
-        'hint' => 'Sarvam AI endpoint and subscription header are prefilled. Enter your API key, enable the provider, then configure a model and voice in the Voice Library.',
+        'docs_url' => 'https://docs.sarvam.ai',
+        'key_url' => 'https://dashboard.sarvam.ai',
+        'hint' => 'Sarvam AI endpoint and subscription header are prefilled. Paste your API subscription key, enable the provider, then add voices in the Voice Library.',
     ],
     'pixabay' => [
         'label' => 'Pixabay — Stock Images and Videos',
@@ -42,12 +47,16 @@ $presets = [
         'service_type' => 'stock',
         'base_url' => 'https://pixabay.com',
         'endpoint' => '/api/',
+        'stock_protocol' => 'pixabay',
+        'stock_defaults' => stock_options(),
         'video_endpoint' => '/api/videos/',
         'auth_method' => 'query',
         'auth_name' => 'key',
         'timeout_seconds' => 20,
         'price_unit' => 'per request',
-        'hint' => 'Pixabay image and video paths are prefilled. Enter your Pixabay API key to enable.',
+        'docs_url' => 'https://pixabay.com/api/docs/',
+        'key_url' => 'https://pixabay.com/api/docs/',
+        'hint' => 'Pixabay image and video paths are prefilled. Sign in to Pixabay, copy your free API key from the docs page, and paste it below.',
     ],
     'custom' => [
         'label' => 'Custom compatible provider',
@@ -62,6 +71,8 @@ $presets = [
         'auth_name' => '',
         'timeout_seconds' => 30,
         'price_unit' => '',
+        'docs_url' => '',
+        'key_url' => '',
         'hint' => 'Configure any compatible HTTPS provider. Open Advanced Settings if custom headers or paths are needed.',
     ],
 ];
@@ -69,7 +80,7 @@ $error = '';
 $id = $_SERVER['REQUEST_METHOD'] === 'POST' ? 0 : record_id();
 $provider = [
     'name' => '', 'service_type' => 'script', 'base_url' => '', 'endpoint' => '', 'video_endpoint' => '',
-    'chat_protocol' => '', 'tts_protocol' => '', 'models_endpoint' => '', 'auth_method' => 'header', 'auth_name' => '', 'timeout_seconds' => 30, 'price_inr' => '',
+    'chat_protocol' => '', 'tts_protocol' => '', 'stock_options' => null, 'models_endpoint' => '', 'auth_method' => 'header', 'auth_name' => '', 'timeout_seconds' => 30, 'price_inr' => '',
     'price_unit' => '', 'daily_budget_inr' => '', 'active' => 0, 'has_key' => 0, 'has_headers' => 0,
 ];
 
@@ -81,6 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $service = setting_choice('service_type', 'service type', $services);
         $chatProtocol = $service === 'script' ? setting_choice('chat_protocol', 'script protocol', $chatProtocols) : '';
         $ttsProtocol = $service === 'tts' ? setting_choice('tts_protocol', 'voice protocol', $ttsProtocols) : '';
+        $stockOptions = $service === 'stock' ? save_stock_options() : null;
         $method = setting_choice('auth_method', 'authentication method', $authMethods);
         $active = checked_setting('active');
         $apiKey = post_value('api_key');
@@ -140,6 +152,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
+        if ($stockOptions !== null && in_array($authName, ['q', 'lang', 'category', 'safesearch', 'editors_choice',
+            'order', 'page', 'per_page', 'min_width', 'min_height', 'image_type', 'video_type', 'orientation'], true)) {
+            throw new InvalidArgumentException('Choose a dedicated API key parameter. Pixabay uses key.');
+        }
+        if ($stockOptions !== null && ($method !== 'query' || $endpoint === '' || $videoEndpoint === '' || $headers !== '')) {
+            throw new InvalidArgumentException('Configure both stock search paths and query-parameter authentication. Clear additional headers.');
+        }
         $baseUrl = public_https_url(setting_text('base_url', 'API URL', 512, (bool) $active), 'API URL');
         $db->beginTransaction();
         $query = $db->prepare('SELECT * FROM api_providers WHERE id = ? FOR UPDATE');
@@ -177,7 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $values = [
             'name' => $name, 'service_type' => $service, 'base_url' => $baseUrl,
-            'endpoint' => $endpoint, 'chat_protocol' => $chatProtocol, 'tts_protocol' => $ttsProtocol, 'models_endpoint' => $modelsEndpoint, 'video_endpoint' => $videoEndpoint, 'auth_method' => $method,
+            'endpoint' => $endpoint, 'chat_protocol' => $chatProtocol, 'tts_protocol' => $ttsProtocol, 'stock_options' => $stockOptions, 'models_endpoint' => $modelsEndpoint, 'video_endpoint' => $videoEndpoint, 'auth_method' => $method,
             'auth_name' => $authName, 'api_key' => $savedKey, 'headers' => $savedHeaders,
             'timeout_seconds' => setting_integer('timeout_seconds', 'Request timeout', 1, 120),
             'price_inr' => setting_decimal('price_inr', 'Price', 0, 99999999, 6),
@@ -188,15 +207,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($values['price_inr'] !== null && $values['price_unit'] === '') {
             throw new InvalidArgumentException('Enter a pricing unit for the provider rate.');
         }
+        if ($previous && $previous['stock_options'] !== null && $stockOptions !== null
+            && json_decode($previous['stock_options'], true) == json_decode($stockOptions, true)) {
+            $previous['stock_options'] = $stockOptions;
+        }
         $changed = changed_fields($previous, $values);
         if (!$id) {
-            $save = $db->prepare('INSERT INTO api_providers (name, service_type, base_url, endpoint, chat_protocol, tts_protocol, models_endpoint, video_endpoint, auth_method,
+            $save = $db->prepare('INSERT INTO api_providers (name, service_type, base_url, endpoint, chat_protocol, tts_protocol, stock_options, models_endpoint, video_endpoint, auth_method,
                 auth_name, api_key, headers, timeout_seconds, price_inr, price_unit, daily_budget_inr, active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $save->execute(array_values($values));
             $savedId = (int) $db->lastInsertId();
         } elseif ($changed) {
-            $save = $db->prepare('UPDATE api_providers SET name = ?, service_type = ?, base_url = ?, endpoint = ?, chat_protocol = ?, tts_protocol = ?, models_endpoint = ?, video_endpoint = ?,
+            $save = $db->prepare('UPDATE api_providers SET name = ?, service_type = ?, base_url = ?, endpoint = ?, chat_protocol = ?, tts_protocol = ?, stock_options = ?, models_endpoint = ?, video_endpoint = ?,
                 auth_method = ?, auth_name = ?, api_key = ?, headers = ?, timeout_seconds = ?, price_inr = ?, price_unit = ?,
                 daily_budget_inr = ?, active = ? WHERE id = ?');
             $save->execute(array_merge(array_values($values), [$id]));
@@ -221,7 +244,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 if ($id) {
-    $query = $db->prepare('SELECT name, service_type, base_url, endpoint, chat_protocol, tts_protocol, models_endpoint, video_endpoint, auth_method, auth_name, timeout_seconds,
+    $query = $db->prepare('SELECT name, service_type, base_url, endpoint, chat_protocol, tts_protocol, stock_options, models_endpoint, video_endpoint, auth_method, auth_name, timeout_seconds,
         price_inr, price_unit, daily_budget_inr, active, api_key IS NOT NULL AS has_key, headers IS NOT NULL AS has_headers
         FROM api_providers WHERE id = ?');
     $query->execute([$id]);
@@ -271,6 +294,14 @@ foreach ($presets as &$preset) {
     }
 }
 unset($preset);
+$stock = stock_options($provider['stock_options']);
+if ($error !== '' && $provider['service_type'] === 'stock') {
+    $stock['protocol'] = post_value('stock_protocol');
+    foreach ($stock as $key => $value) {
+        if (isset($_POST['stock_' . $key])) $stock[$key] = post_value('stock_' . $key);
+    }
+    foreach (['safesearch', 'editors_choice'] as $key) $stock[$key] = (bool) checked_setting('stock_' . $key);
+}
 $pageTitle = $id ? 'Configure Provider' : 'Add Provider';
 $activePage = 'set_api';
 include __DIR__ . '/../includes/header.php';
@@ -299,7 +330,10 @@ settings_alert($error);
 <div class="co-card" id="providerForm">
     <div class="co-card-body">
         <div class="mb-3 p-3 rounded-3 bg-light border">
-            <label class="form-label small fw-semibold mb-1" for="providerPreset">Provider Preset</label>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                <label class="form-label small fw-semibold mb-0" for="providerPreset">1. Provider Preset (Recommended Starting Point)</label>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="resetPresetBtn" hidden>Reset to Recommended Defaults</button>
+            </div>
             <select class="form-select" id="providerPreset">
                 <option value="">-- Choose a preset to prefill defaults --</option>
                 <?php foreach ($presets as $key => $preset): ?>
@@ -308,7 +342,11 @@ settings_alert($error);
                     <?php endif; ?>
                 <?php endforeach; ?>
             </select>
-            <div class="form-text" id="presetHint" role="status">Choose a preset before entering credentials. For a second account, give the new provider a unique name.</div>
+            <div class="form-text" id="presetHint" role="status">Choose a preset to prefill recommended URLs, authentication, and protocol settings. Existing saved keys are never overwritten.</div>
+            <div class="d-flex flex-wrap gap-3 small mt-2" id="presetLinks" hidden>
+                <a id="presetDocsLink" href="#" target="_blank" rel="noopener noreferrer"><i class="bi bi-book me-1" aria-hidden="true"></i>Official Documentation</a>
+                <a id="presetKeyLink" href="#" target="_blank" rel="noopener noreferrer"><i class="bi bi-key me-1" aria-hidden="true"></i>Get API Key</a>
+            </div>
             <?php if (!$id): ?><a id="presetEdit" class="btn btn-outline-secondary align-content-center mt-2" hidden>Configure Existing Provider</a><?php endif; ?>
         </div>
 
@@ -347,13 +385,48 @@ settings_alert($error);
                         <input class="form-control" id="video_endpoint" name="video_endpoint" type="text" maxlength="255" value="<?= e($provider['video_endpoint']) ?>" placeholder="/api/videos/">
                         <div class="form-text">Used for stock video footage searches.</div>
                     </div>
+                    <div class="col-12" id="stockOptions">
+                        <div class="row g-3">
+                            <?php
+                            settings_select('stock_protocol', 'Stock Protocol', $stock['protocol'], ['' => 'Not configured', 'pixabay' => 'Pixabay-compatible REST'], 'data-select2="false"');
+                            ?>
+                            <div class="col-12" id="pixabaySettings">
+                                <p class="small text-muted mb-2">Stock activity uses request and storage limits. Search defaults apply to the picker and remain editable there.</p>
+                                <div class="row g-3">
+                                <?php
+                                settings_select('stock_lang', 'Default Search Language', $stock['lang'], stock_languages());
+                                settings_select('stock_kind', 'Default Media Type', $stock['kind'], ['video' => 'Video', 'image' => 'Image']);
+                                settings_select('stock_orientation', 'Orientation Preference', $stock['orientation'], stock_orientation());
+                                settings_select('stock_category', 'Default Category', $stock['category'], stock_categories());
+                                settings_select('stock_order', 'Default Sorting', $stock['order'], ['popular' => 'Popular', 'latest' => 'Latest']);
+                                settings_select('stock_video_type', 'Footage Type', $stock['video_type'], ['film' => 'Real footage', 'all' => 'All', 'animation' => 'Animation']);
+                                foreach (stock_numeric_fields() as $key => [$label, $min, $max]) {
+                                    settings_input('stock_' . $key, $label . ' *', $stock[$key], 'number',
+                                        'min="' . $min . '" max="' . $max . '" required',
+                                        'Range ' . $min . '–' . $max . '. Recommended ' . $presets['pixabay']['stock_defaults'][$key] . '.');
+                                }
+                                settings_input('stock_hosts', 'Allowed Download & Preview Hosts *', $stock['hosts'], 'text', 'maxlength="350" required',
+                                    'Comma-separated HTTPS hostnames. Use pixabay.com and cdn.pixabay.com for Pixabay.');
+                                ?>
+                                <div class="col-12 d-flex flex-wrap gap-3">
+                                <?php foreach (['safesearch' => 'Safe Search', 'editors_choice' => 'Editor’s Choice Only'] as $key => $label): ?>
+                                    <label class="co-settings-summary d-flex align-items-center gap-2">
+                                        <input type="checkbox" name="stock_<?= e($key) ?>" value="1"<?= $stock[$key] ? ' checked' : '' ?>>
+                                        <?= e($label) ?>
+                                    </label>
+                                <?php endforeach; ?>
+                                </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     <?php
                     settings_select('auth_method', 'Authentication Method', $provider['auth_method'], $authMethods);
-                    settings_input('auth_name', 'Auth Header or Query Parameter', $provider['auth_name'], 'text', 'maxlength="80" placeholder="x-api-key"', 'Defaults to x-api-key (header) or key (query).');
-                    settings_input('timeout_seconds', 'Request Timeout (Seconds) *', $provider['timeout_seconds'], 'number', 'min="1" max="120" required');
-                    settings_input('daily_budget_inr', 'Daily Budget (INR, Optional)', $provider['daily_budget_inr'], 'number', 'min="0" max="100000000" step="0.01" placeholder="50.00"');
-                    settings_input('price_inr', 'Price per Unit (INR, Optional)', $provider['price_inr'], 'number', 'min="0" max="99999999" step="0.000001" placeholder="0.00"');
-                    settings_input('price_unit', 'Pricing Unit (Optional)', $provider['price_unit'], 'text', 'maxlength="50" placeholder="e.g., per 1K chars"');
+                    settings_input('auth_name', 'Auth Header or Query Parameter (Optional)', $provider['auth_name'], 'text', 'maxlength="80" placeholder="x-api-key"', 'Defaults to x-api-key (header) or key (query). Presets fill this automatically.');
+                    settings_input('timeout_seconds', 'Request Timeout (Seconds) *', $provider['timeout_seconds'], 'number', 'min="1" max="120" required', 'Supported: 1–120s. Recommended: 30s for AI/Voice, 20s for Stock.');
+                    settings_input('daily_budget_inr', 'Daily Budget (INR, Optional)', $provider['daily_budget_inr'], 'number', 'min="0" max="100000000" step="0.01" placeholder="50.00"', 'Daily spending cap in INR for this provider (0–100,000,000). Leave blank for no daily cap.');
+                    settings_input('price_inr', 'Price per Unit (INR, Optional)', $provider['price_inr'], 'number', 'min="0" max="99999999" step="0.000001" placeholder="0.00"', 'Fallback rate used for cost estimates (0–99,999,999). Set 0 for free APIs like Pixabay.');
+                    settings_input('price_unit', 'Pricing Unit (Optional)', $provider['price_unit'], 'text', 'maxlength="50" placeholder="e.g., per 1K chars"', 'Example: per 1M tokens, per 1K chars, or per request.');
                     ?>
                     <div class="col-12">
                         <label class="form-label small fw-semibold" for="headers">Additional Headers (Optional)</label>
@@ -387,6 +460,9 @@ document.addEventListener('DOMContentLoaded', function () {
     var scriptSettings = document.getElementById('scriptSettings');
     var voiceProtocol = document.getElementById('tts_protocol');
     var ttsSettings = document.getElementById('ttsSettings');
+    var stockOptions = document.getElementById('stockOptions');
+    var stockProtocol = document.getElementById('stock_protocol');
+    var pixabaySettings = document.getElementById('pixabaySettings');
     var stockSettings = document.getElementById('stockSettings');
     var videoEndpoint = document.getElementById('video_endpoint');
 
@@ -400,6 +476,12 @@ document.addEventListener('DOMContentLoaded', function () {
         voiceProtocol.disabled = ttsSettings.hidden;
         stockSettings.hidden = service.value !== 'stock';
         videoEndpoint.disabled = stockSettings.hidden;
+        stockOptions.hidden = stockSettings.hidden;
+        stockProtocol.disabled = stockOptions.hidden;
+        pixabaySettings.hidden = stockOptions.hidden || stockProtocol.value !== 'pixabay';
+        pixabaySettings.querySelectorAll('input, select').forEach(function (field) {
+            field.disabled = pixabaySettings.hidden;
+        });
         key.parentElement.hidden = noAuth;
         key.disabled = noAuth;
         authName.parentElement.hidden = !hasName;
@@ -408,14 +490,27 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (presetSelect) {
         var defaultPresetHint = presetHint ? presetHint.textContent : '';
-        function applyPreset() {
+        var resetBtn = document.getElementById('resetPresetBtn');
+        var presetLinks = document.getElementById('presetLinks');
+        var presetDocsLink = document.getElementById('presetDocsLink');
+        var presetKeyLink = document.getElementById('presetKeyLink');
+        function applyPreset(isReset) {
             var p = presets[presetSelect.value];
             if (presetEdit) presetEdit.hidden = !p || !p.edit_url;
+            if (resetBtn) resetBtn.hidden = !p;
+            if (presetLinks) {
+                var hasDocs = p && p.docs_url;
+                presetLinks.hidden = !hasDocs;
+                if (hasDocs) {
+                    presetDocsLink.href = p.docs_url;
+                    presetKeyLink.href = p.key_url || p.docs_url;
+                }
+            }
             if (!p) {
                 if (presetHint) presetHint.textContent = defaultPresetHint;
                 return;
             }
-            if (presetEdit && p.edit_url) presetEdit.href = p.edit_url;
+            if (presetEdit && p.edit_url && !isReset) presetEdit.href = p.edit_url;
             if (!editing) {
                 document.getElementById('name').value = p.name;
                 service.value = p.service_type;
@@ -423,6 +518,7 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('base_url').value = p.base_url;
             document.getElementById('endpoint').value = p.endpoint;
             document.getElementById('video_endpoint').value = p.video_endpoint;
+            stockProtocol.value = p.stock_protocol || '';
             voiceProtocol.value = p.tts_protocol || '';
             protocol.value = p.chat_protocol || '';
             modelsEndpoint.value = p.models_endpoint || '';
@@ -430,8 +526,19 @@ document.addEventListener('DOMContentLoaded', function () {
             authName.value = p.auth_name;
             document.getElementById('timeout_seconds').value = p.timeout_seconds;
             document.getElementById('price_unit').value = p.price_unit;
-            key.value = '';
-            document.getElementById('headers').value = '';
+            if (p.stock_defaults && (isReset || !editing)) {
+                Object.entries(p.stock_defaults).forEach(function ([name, value]) {
+                    if (name === 'protocol') return;
+                    var field = document.querySelector('[name="stock_' + name + '"]');
+                    if (field.type === 'checkbox') field.checked = value;
+                    else field.value = value;
+                    if (window.jQuery && window.jQuery(field).data('select2')) window.jQuery(field).trigger('change.select2');
+                });
+            }
+            if (!isReset) {
+                key.value = '';
+                document.getElementById('headers').value = '';
+            }
             presetHint.textContent = p.hint;
             if (window.jQuery) {
                 [service, protocol, voiceProtocol, auth].forEach(function (el) {
@@ -442,12 +549,21 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             updateFields();
         }
-        if (window.jQuery) window.jQuery(presetSelect).on('change', applyPreset);
-        else presetSelect.addEventListener('change', applyPreset);
+        if (resetBtn) {
+            resetBtn.addEventListener('click', function () {
+                if (!presetSelect.value) return;
+                if (confirm('Reset editable fields to this preset\'s recommended defaults? Your saved API key will not be cleared.')) {
+                    applyPreset(true);
+                }
+            });
+        }
+        if (window.jQuery) window.jQuery(presetSelect).on('change', function () { applyPreset(false); });
+        else presetSelect.addEventListener('change', function () { applyPreset(false); });
     }
 
     if (window.jQuery) window.jQuery([service, auth]).on('change', updateFields);
     else [service, auth].forEach(el => el.addEventListener('change', updateFields));
+    stockProtocol.addEventListener('change', updateFields);
     updateFields();
 });
 </script>

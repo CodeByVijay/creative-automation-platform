@@ -139,7 +139,7 @@ function initStudioVoiceover(studio) {
         const response = await fetch(panel.dataset.actionUrl, {method: 'POST', body: data});
         const result = await response.json();
         if (data.get('action') === 'generate' && result.draft_id && !studio.getDraftId()) {
-            studio.rememberDraft(result.draft_id);
+            studio.rememberDraft(result.draft_id, result.script_version_id);
             if (result.script_version_id) addSavedChoice({id: result.draft_id, version_id: result.script_version_id});
         }
         if (!response.ok || result.error) throw new Error(result.error || 'The request could not be completed.');
@@ -264,6 +264,9 @@ function initStudioVoiceover(studio) {
             data.set('voiceover_id', id);
             records = (await request(data)).history;
             renderHistory();
+            document.dispatchEvent(new CustomEvent('studio:voiceover-selected', {
+                detail: records.find(row => Number(row.selected)) || null
+            }));
             status('Voiceover selected for this campaign.', 'success');
         } catch (error) {
             status(error.message, 'danger');

@@ -65,6 +65,22 @@ A `script_drafts` row identifies the campaign. A full voiceover links to that dr
 
 The voiceover usage row keeps `model_id` empty because its model is attached to the voice profile. It uses the same monthly budget lock and provider daily limit as script generation. A successful Sarvam response with usable, saved audio records a calculated estimate. Confirmed rejections release the amount and record zero cost. Timeout, ambiguous server failure and unusable successful responses retain the reservation as uncertain. Interrupted attempts older than 15 minutes are reconciled on the administrator’s next approved generation or when they choose Refresh History in the wizard. Uncertain amounts count toward budget limits pending account-level billing review.
 
+## Upgrade for Phase 3.3
+
+Run [database/upgrade_3_3.sql](../database/upgrade_3_3.sql) on the Studio database after Phase 3.2. The upgrade adds the nullable `api_providers.stock_options`, seeds workspace media preferences, and creates the five media tables. Running it again preserves existing settings and records. The catalog database requires no changes.
+
+| Table | Purpose |
+| --- | --- |
+| `media_assets` | Administrator-owned reusable binary files, source identity and attribution, license, dimensions, duration, file size and review state |
+| `campaign_media_plans` | Campaign, script version, selected voiceover, target aspect/duration and revision for concurrent edits |
+| `campaign_media_scenes` | Stable scene keys and order, start/end times, narration, subtitle, visual, keywords, product IDs, media reference, trim, fit and scene approval |
+| `stock_search_cache` | Expiring, normalized credential-free Pixabay responses keyed on the provider and API request |
+| `media_usage_logs` | Stock searches and cooldowns, cache hits, downloads, transferred bytes and library reuse |
+
+Media saves lock the campaign draft and compare the saved revision. They keep the script version and selected voiceover as references. Asset dimensions, original duration and source sit on the referenced media row. A foreign key protects assigned assets from deletion. File copies use a workspace lock and a bounded stream. Source identities prevent repeat stock and product downloads for an administrator. Uploads use a content hash.
+
+The authoritative binary storage is the absolute `asset_storage_path` in protected `config/private.php`. It has `voiceovers/` and `media/` subdirectories. Existing Phase 3.2 audio retains its database filenames. Follow the [copy-first migration](../README.md#prepare-private-storage-and-upgrade) before the new audio endpoint is published. Sessions, logs and the private configuration still use the existing project paths.
+
 ## Product database
 
 Studio supports both **single-table** and **multi-table** read-only product catalogs under two strict `SELECT`-only permission models:

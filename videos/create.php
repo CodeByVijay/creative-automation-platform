@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/script_generation.php';
 require_once __DIR__ . '/../includes/voiceover.php';
+require_once __DIR__ . '/../includes/scene_media.php';
 $admin = require_admin();
 $db = main_database();
 $loadedDraft = null;
@@ -21,7 +22,8 @@ if ($draftId) {
 }
 $generationToken = new_generation_token();
 $defaults = app_settings($db);
-$defaultMediaTab = ['stock' => 'mediaTabStockImg', 'uploads' => 'mediaTabUpload'][$defaults['media_source']] ?? 'mediaTabProduct';
+$savedMediaPlan = $draftId ? media_plan($db, (int) $draftId) : null;
+$stockChoices = stock_choices($db);
 $brandQuery = $db->prepare('SELECT business_name, website_url, cta, subtitle_style FROM brand_settings WHERE id = 1');
 $brandQuery->execute();
 $brand = $brandQuery->fetch(PDO::FETCH_ASSOC);
@@ -353,6 +355,9 @@ include __DIR__ . '/../includes/header.php';
                             <label class="col-12 small">Visual Direction
                                 <textarea rows="2" maxlength="1200" class="form-control" data-scene-field="visual"></textarea>
                             </label>
+                            <label class="col-12 small">Media Keywords
+                                <input maxlength="255" class="form-control" data-scene-field="keywords">
+                            </label>
                             <label class="col-12 small">Scene Narration
                                 <textarea rows="2" maxlength="1600" class="form-control" data-scene-field="narration"></textarea>
                             </label>
@@ -387,78 +392,7 @@ include __DIR__ . '/../includes/header.php';
 
         <?php include __DIR__ . '/../includes/voiceover_panel.php'; ?>
 
-        <!-- STEP 4: Scene & Media Selection -->
-        <section class="co-card co-step-panel d-none" data-step-panel="4">
-            <div class="co-card-header">
-                <div>
-                    <h2 class="h6 fw-bold mb-0">Step 4 — Scene &amp; Media Selection</h2>
-                    <small class="text-muted">Pair product photos, uploads, or cached stock media with each scene</small>
-                </div>
-            </div>
-            <div class="co-card-body">
-                <p class="small alert alert-success" id="selectedVoiceoverNote" hidden></p>
-                <ul class="nav nav-pills mb-3 gap-1" role="tablist">
-                    <?php foreach (['mediaTabProduct' => 'Product Photos', 'mediaTabUpload' => 'Uploads',
-                        'mediaTabStockImg' => 'Stock Images', 'mediaTabStockVid' => 'Stock Videos'] as $tab => $label): ?>
-                        <li class="nav-item"><button class="nav-link btn-sm<?= $tab === $defaultMediaTab ? ' active' : '' ?>"
-                            data-bs-toggle="pill" data-bs-target="#<?= e($tab) ?>" type="button"><?= e($label) ?></button></li>
-                    <?php endforeach; ?>
-                </ul>
-
-                <div class="tab-content mb-4">
-                    <div class="tab-pane fade<?= $defaultMediaTab === 'mediaTabProduct' ? ' show active' : '' ?>" id="mediaTabProduct">
-                        <div class="p-3 border rounded-3 text-center text-muted small bg-light">
-                            Connect your product catalog to browse product photography here.
-                        </div>
-                    </div>
-                    <div class="tab-pane fade<?= $defaultMediaTab === 'mediaTabUpload' ? ' show active' : '' ?>" id="mediaTabUpload">
-                        <div class="p-3 border rounded-3 text-center bg-light">
-                            <p class="small text-muted mb-2">Upload custom images or video clips</p>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" data-unavailable-action="Media upload">
-                                <i class="bi bi-upload me-1"></i>Choose File
-                            </button>
-                        </div>
-                    </div>
-                    <div class="tab-pane fade<?= $defaultMediaTab === 'mediaTabStockImg' ? ' show active' : '' ?>" id="mediaTabStockImg">
-                        <div class="input-group">
-                            <input type="search" class="form-control" placeholder="Search stock images...">
-                            <button class="btn btn-outline-secondary" type="button" data-unavailable-action="Stock image search">Search</button>
-                        </div>
-                    </div>
-                    <div class="tab-pane fade" id="mediaTabStockVid">
-                        <div class="input-group">
-                            <input type="search" class="form-control" placeholder="Search stock video footage...">
-                            <button class="btn btn-outline-secondary" type="button" data-unavailable-action="Stock video search">Search</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                    <h3 class="small fw-bold text-uppercase text-muted mb-0">Scene Timeline</h3>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" data-unavailable-action="Adding timeline scene">
-                        <i class="bi bi-plus-lg me-1"></i>Add Scene
-                    </button>
-                </div>
-                <div class="d-flex flex-column gap-2" id="sceneMediaList">
-                    <div class="p-3 border rounded-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <div class="d-flex align-items-center gap-3">
-                            <div class="rounded bg-secondary bg-opacity-10 d-flex align-items-center justify-content-center" style="width:44px;height:60px;">
-                                <i class="bi bi-image text-muted"></i>
-                            </div>
-                            <div>
-                                <div class="fw-semibold small">Scene 1 — Opening Hook</div>
-                                <div class="text-muted" style="font-size: 0.75rem;">Duration: 6s &middot; Fit: Cover (9:16)</div>
-                            </div>
-                        </div>
-                        <div class="d-flex gap-1">
-                            <button type="button" class="btn btn-outline-secondary btn-sm" data-unavailable-action="Crop &amp; fit controls" title="Crop & Fit"><i class="bi bi-crop"></i></button>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" data-unavailable-action="Replace scene media" title="Replace Media"><i class="bi bi-arrow-left-right"></i></button>
-                            <button type="button" class="btn btn-outline-danger btn-sm" data-unavailable-action="Remove scene" title="Remove"><i class="bi bi-trash"></i></button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
+        <?php include __DIR__ . '/../includes/media_panel.php'; ?>
 
         <!-- STEP 5: Branding & Audio -->
         <section class="co-card co-step-panel d-none" data-step-panel="5">
@@ -597,6 +531,7 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <script defer src="<?= e(asset_url('js/voiceover.js')) ?>"></script>
+<script defer src="<?= e(asset_url('js/scene-media.js')) ?>"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     var currentStep = 1;
@@ -799,6 +734,7 @@ document.addEventListener('DOMContentLoaded', function () {
             provider_id: 'scriptProvider', model_id: 'scriptModel', template_id: 'promptTemplate'
         };
     var draftId = <?= (int) $draftId ?>;
+    var scriptVersion = <?= (int) $versionId ?>;
     var savedDraft = <?= json_encode($loadedDraft, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     var saveDraftButton = document.getElementById('saveScriptDraft');
 
@@ -822,11 +758,13 @@ document.addEventListener('DOMContentLoaded', function () {
         };
     }
 
-    function rememberDraft(id) {
+    function rememberDraft(id, version) {
         draftId = id;
+        if (version) scriptVersion = Number(version);
         var url = new URL(window.location.href);
         url.searchParams.set('draft', id);
         url.searchParams.delete('version');
+        if (currentStep === 4) url.searchParams.set('step', '4');
         history.replaceState(null, '', url);
     }
 
@@ -844,7 +782,8 @@ document.addEventListener('DOMContentLoaded', function () {
             var response = await fetch(<?= json_encode(app_url('videos/save_script.php')) ?>, {method:'POST', body:form});
             var result = await response.json();
             if (!response.ok || !result.id) throw new Error(result.error || 'Could not save the draft.');
-            rememberDraft(result.id);
+            rememberDraft(result.id, result.version_id);
+            savedDraft = content;
             if (manualText !== undefined) {
                 scriptEditor.value = manualText;
                 updateScriptEstimate();
@@ -880,8 +819,8 @@ document.addEventListener('DOMContentLoaded', function () {
         setApproved(Boolean(savedDraft.approved));
         goToStep(2);
     }
-    var openVoiceStep = new URLSearchParams(window.location.search).get('step') === '3';
-    if (openVoiceStep) goToStep(3);
+    var requestedStep = Number(new URLSearchParams(window.location.search).get('step'));
+    if (requestedStep === 3 || requestedStep === 4) goToStep(requestedStep);
     initStudioVoiceover({
         choices: <?= json_encode($voices, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
         history: <?= json_encode($voiceHistory, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
@@ -894,6 +833,23 @@ document.addEventListener('DOMContentLoaded', function () {
         draftContent: draftContent,
         scriptEditor: scriptEditor,
         duration: videoDuration,
+        campaignName: campaignName,
+        csrf: new FormData(generationForm).get('csrf_token')
+    });
+
+    initSceneMedia({
+        plan: <?= json_encode($savedMediaPlan, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+        providers: <?= json_encode($stockChoices, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+        voice: <?= json_encode(array_values(array_filter($voiceHistory, static fn ($clip) => (bool) $clip['selected']))[0] ?? null, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+        preference: <?= json_encode($defaults['media_source'], JSON_HEX_TAG) ?>,
+        repeat: <?= json_encode($defaults['media_repeat'], JSON_HEX_TAG) ?>,
+        getDraftId: function () { return draftId; },
+        getVersion: function () { return scriptVersion; },
+        rememberDraft: rememberDraft,
+        getContent: draftContent,
+        getSavedContent: function () { return savedDraft; },
+        duration: videoDuration,
+        aspect: document.getElementById('aspectRatio'),
         campaignName: campaignName,
         csrf: new FormData(generationForm).get('csrf_token')
     });

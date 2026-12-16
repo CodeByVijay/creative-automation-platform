@@ -23,6 +23,15 @@ include __DIR__ . '/../includes/header.php';
     <a href="<?= e(app_url('settings/api_provider.php')) ?>" class="btn btn-primary co-btn-primary align-content-center"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add Provider</a>
 </div>
 
+<div class="alert alert-light border small mb-4">
+    <div class="fw-semibold mb-1"><i class="bi bi-signpost-split me-1 text-primary" aria-hidden="true"></i>Quick Setup Guide for New Administrators</div>
+    <ol class="mb-0 ps-3">
+        <li><strong>Script Provider:</strong> Click <em>Add Provider</em>, choose <strong>Auvryn Claude</strong> (or another OpenAI-compatible provider), paste your API key, save, and then add models in <a href="<?= e(app_url('settings/ai_models.php')) ?>">AI Models</a>.</li>
+        <li><strong>Voice Provider:</strong> Add <strong>Sarvam AI</strong> with your subscription key, then add speakers in <a href="<?= e(app_url('libraries/voices.php')) ?>">Voice Library</a>.</li>
+        <li><strong>Stock Media (Optional):</strong> Add <strong>Pixabay</strong> with a free API key to search stock images and videos.</li>
+    </ol>
+</div>
+
 <div class="co-card mb-4">
     <div class="co-card-header">
         <h2 class="h6 fw-bold mb-0">Configured Providers (<?= count($providers) ?>)</h2>

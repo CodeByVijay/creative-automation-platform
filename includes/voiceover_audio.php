@@ -1,9 +1,10 @@
 <?php
 require_once __DIR__ . '/../integrations/sarvam_tts.php';
+require_once __DIR__ . '/private_assets.php';
 
-function voiceover_directory(): string
+function voiceover_directory(bool $create = false): string
 {
-    return STORAGE_PATH . '/voiceovers';
+    return private_asset_directory('voiceovers', $create);
 }
 
 function voiceover_ffprobe(): ?string

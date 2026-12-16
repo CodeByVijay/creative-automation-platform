@@ -161,6 +161,14 @@ include __DIR__ . '/../includes/header.php';
 settings_alert($error);
 $showForm = $id || $error !== '' || isset($_GET['add']);
 ?>
+<div class="alert alert-light border small mb-3">
+    <div class="fw-semibold mb-1"><i class="bi bi-mic me-1 text-primary" aria-hidden="true"></i>Voice Library &amp; Pricing Guide</div>
+    <p class="mb-1">Add a voiceover speaker from your Text-to-Speech provider (such as <strong>Sarvam AI</strong>). Pricing is in <strong>INR per 1,000 characters</strong> (1,000 characters &approx; 1 minute of narration).</p>
+    <div class="d-flex flex-wrap gap-3">
+        <a href="https://docs.sarvam.ai" target="_blank" rel="noopener noreferrer"><i class="bi bi-book me-1" aria-hidden="true"></i>Sarvam AI Docs</a>
+        <a href="https://dashboard.sarvam.ai" target="_blank" rel="noopener noreferrer"><i class="bi bi-key me-1" aria-hidden="true"></i>Sarvam AI Dashboard</a>
+    </div>
+</div>
 <div class="d-flex justify-content-end mb-3">
     <a href="<?= e(app_url('libraries/voices.php?add=1#configurationForm')) ?>" class="btn btn-primary co-btn-primary"><i class="bi bi-plus-lg me-1"></i>Add Voice</a>
 </div>
@@ -181,7 +189,12 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
 </div>
 <?php if ($showForm): ?>
 <div class="co-card" id="configurationForm">
-    <div class="co-card-header"><h2 class="h6 fw-bold mb-0"><?= $id ? 'Edit Voice' : 'Add Voice' ?></h2></div>
+    <div class="co-card-header">
+        <h2 class="h6 fw-bold mb-0"><?= $id ? 'Edit Voice' : 'Add Voice' ?></h2>
+        <?php if ($providers): ?>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="resetVoiceDefaultsBtn">Reset to Recommended Defaults</button>
+        <?php endif; ?>
+    </div>
     <div class="co-card-body">
         <?php if (!$providers): ?>
             <a class="btn btn-outline-primary" href="<?= e(app_url('settings/api_configuration.php')) ?>">Configure a compatible API provider</a>
@@ -190,17 +203,17 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
                 <?php csrf_field(); ?>
                 <input type="hidden" name="id" value="<?= $id ?>">
                 <?php
-                settings_select('provider_id', 'Provider', $config['provider_id'], ['' => 'Choose a provider'] + $providers, 'required data-select2="false"');
-                settings_input('name', 'Display Name', $config['name'], 'text', 'maxlength="100" required');
-                settings_input('model_code', 'Provider Model ID', $config['model_code'], 'text', 'maxlength="160" required');
-                settings_select('sarvam_model', 'TTS Model', $config['model_code'], ['' => 'Choose a model'] + SARVAM_MODELS, 'data-select2="false"');
-                settings_select('voice_preset', 'Sarvam Voice Preset', '', ['' => 'Enter a speaker ID or choose a preset'] + array_combine(
+                settings_select('provider_id', 'Provider *', $config['provider_id'], ['' => 'Choose a provider'] + $providers, 'required data-select2="false"');
+                settings_input('name', 'Display Name *', $config['name'], 'text', 'maxlength="100" required placeholder="e.g., Simran (Hindi)"', 'Friendly name shown in the Create Video voice picker.');
+                settings_input('model_code', 'Provider Model ID *', $config['model_code'], 'text', 'maxlength="160" required');
+                settings_select('sarvam_model', 'TTS Model *', $config['model_code'], ['' => 'Choose a model'] + SARVAM_MODELS, 'data-select2="false"');
+                settings_select('voice_preset', 'Sarvam Voice Preset (Optional)', '', ['' => 'Enter a speaker ID or choose a preset'] + array_combine(
                     array_map(static fn ($index) => 'voice-' . $index, array_keys(sarvam_voice_presets())), array_column(sarvam_voice_presets(), 'name')
                 ), 'data-select2="false"');
-                settings_input('voice_code', 'Speaker or Voice ID', $config['voice_code'], 'text', 'maxlength="160" required');
-                settings_input('language', 'Language Tag', $config['language'], 'text', 'maxlength="35" placeholder="en-IN" required');
-                settings_select('gender', 'Gender', $config['gender'], $genders);
-                settings_select('sarvam_language', 'Language', $config['language'], ['' => 'Choose a language'] + sarvam_languages(), 'data-select2="false"');
+                settings_input('voice_code', 'Speaker or Voice ID *', $config['voice_code'], 'text', 'maxlength="160" required', 'Exact speaker ID supported by the provider.');
+                settings_input('language', 'Language Tag *', $config['language'], 'text', 'maxlength="35" placeholder="en-IN" required', 'BCP-47 language code (e.g., en-IN, hi-IN).');
+                settings_select('gender', 'Gender *', $config['gender'], $genders);
+                settings_select('sarvam_language', 'Language *', $config['language'], ['' => 'Choose a language'] + sarvam_languages(), 'data-select2="false"');
                 ?>
                 <div class="col-12" id="defaultVoiceField">
                     <label class="d-inline-flex gap-2 align-items-center co-settings-summary">
@@ -212,21 +225,21 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
                 <summary class="co-settings-summary fw-semibold small">Advanced Settings</summary>
                 <div class="row g-3 mt-1">
                 <?php
-                settings_input('style', 'Voice Style (Optional)', $config['style'], 'text', 'maxlength="100"');
-                settings_input('speed', 'Default Speed (Optional)', $config['speed'] ?? '', 'number', 'min="0.1" max="5" step="0.01"');
-                settings_input('pitch_min', 'Minimum Pitch (Optional)', $config['pitch_min'], 'number', 'min="-100" max="100" step="0.01"');
-                settings_input('pitch_max', 'Maximum Pitch (Optional)', $config['pitch_max'], 'number', 'min="-100" max="100" step="0.01"');
-                settings_input('temperature_min', 'Minimum Temperature (Optional)', $config['temperature_min'], 'number', 'min="0" max="10" step="0.01"');
-                settings_input('temperature_max', 'Maximum Temperature (Optional)', $config['temperature_max'], 'number', 'min="0" max="10" step="0.01"');
-                settings_input('sample_rate', 'Sample Rate (Hz, Optional)', $config['sample_rate'], 'number', 'min="8000" max="192000"');
+                settings_input('style', 'Voice Style (Optional)', $config['style'], 'text', 'maxlength="100" placeholder="e.g., Conversational"');
+                settings_input('speed', 'Default Speed (Optional)', $config['speed'] ?? '', 'number', 'min="0.1" max="5" step="0.01" placeholder="1.00"', 'Sarvam: 0.50–2.00 (Recommended: 1.00). General: 0.10–5.00.');
+                settings_input('pitch_min', 'Minimum Pitch (Optional)', $config['pitch_min'], 'number', 'min="-100" max="100" step="0.01" placeholder="-0.50"', 'Sarvam: -0.50 to 0.50.');
+                settings_input('pitch_max', 'Maximum Pitch (Optional)', $config['pitch_max'], 'number', 'min="-100" max="100" step="0.01" placeholder="0.50"', 'Must be >= Minimum Pitch.');
+                settings_input('temperature_min', 'Minimum Temperature (Optional)', $config['temperature_min'], 'number', 'min="0" max="10" step="0.01" placeholder="0.01"', 'Sarvam: 0.01–1.00.');
+                settings_input('temperature_max', 'Maximum Temperature (Optional)', $config['temperature_max'], 'number', 'min="0" max="10" step="0.01" placeholder="1.00"', 'Must be >= Minimum Temperature.');
+                settings_input('sample_rate', 'Sample Rate (Hz, Optional)', $config['sample_rate'], 'number', 'min="8000" max="192000" placeholder="44100"', 'Supported: 8,000–192,000 Hz (Sarvam: 8,000–48,000 Hz).');
                 settings_select('sarvam_rate', 'Sample Rate (Hz)', $config['sample_rate'] ?: 44100, array_combine(SARVAM_SAMPLE_RATES, SARVAM_SAMPLE_RATES), 'data-select2="false"');
                 settings_select('sarvam_format', 'Audio Format', $config['output_format'] ?: 'wav', SARVAM_AUDIO_FORMATS, 'data-select2="false"');
                 settings_select('output_format', 'Output Format (Optional)', $config['output_format'], $formats);
-                settings_input('inr_per_thousand_chars', 'Price (INR per 1K Characters, Optional)', $config['inr_per_thousand_chars'], 'number', 'min="0" max="99999999" step="0.000001"');
-                settings_input('max_chars', 'Maximum Characters per Request', $tts['max_chars'], 'number', 'min="1" max="2500"');
-                settings_input('preview_sample', 'Preview Sample', $tts['preview_sample'], 'text', 'maxlength="200"');
-                settings_input('loudness', 'Loudness (Optional)', $tts['loudness'], 'number', 'min="0.1" max="2.5" step="0.01"');
-                settings_input('dict_id', 'Pronunciation Dictionary ID (Optional)', $tts['dict_id'], 'text', 'maxlength="10" placeholder="p_1234abcd"');
+                settings_input('inr_per_thousand_chars', 'Price (INR per 1K Characters, Optional)', $config['inr_per_thousand_chars'], 'number', 'min="0" max="99999999" step="0.000001" placeholder="e.g., 2.00"', 'Cost per 1,000 characters (0–99,999,999). Used for budget estimates.');
+                settings_input('max_chars', 'Maximum Characters per Request *', $tts['max_chars'], 'number', 'min="1" max="2500"', 'Supported: 1–2,500 characters (Recommended: 2,500).');
+                settings_input('preview_sample', 'Preview Sample *', $tts['preview_sample'], 'text', 'maxlength="200"', 'Short sample text (<= 200 chars) used when testing this voice.');
+                settings_input('loudness', 'Loudness (Optional)', $tts['loudness'], 'number', 'min="0.1" max="2.5" step="0.01" placeholder="1.00"', 'Supported: 0.10–2.50 (Recommended: 1.00).');
+                settings_input('dict_id', 'Pronunciation Dictionary ID (Optional)', $tts['dict_id'], 'text', 'maxlength="10" placeholder="p_1234abcd"', 'Optional Sarvam dictionary ID (format: p_ followed by 8 hex chars).');
                 ?>
                     <div class="col-12" id="preprocessingField">
                         <label class="d-inline-flex gap-2 align-items-center co-settings-summary">
@@ -300,6 +313,26 @@ $showForm = $id || $error !== '' || isset($_GET['add']);
         if (window.jQuery) window.jQuery(field('gender')).trigger('change.select2');
         sync();
     });
+    const resetVoiceBtn = document.getElementById('resetVoiceDefaultsBtn');
+    if (resetVoiceBtn) {
+        resetVoiceBtn.addEventListener('click', () => {
+            if (!confirm('Reset playback and technical voice settings to recommended defaults? Your voice name and speaker ID will be kept.')) return;
+            const sarvam = protocols[provider.value] === 'sarvam_rest';
+            field('speed').value = '1.00';
+            if (sarvam) {
+                field('sarvam_model').value = 'bulbul:v4-flash';
+                field('sarvam_rate').value = '44100';
+                field('sarvam_format').value = 'wav';
+                field('pitch_min').value = '-0.50';
+                field('pitch_max').value = '0.50';
+                field('temperature_min').value = '0.01';
+                field('temperature_max').value = '1.00';
+                field('max_chars').value = '2500';
+                field('loudness').value = '1.00';
+            }
+            sync();
+        });
+    }
     sync();
 })();
 </script>

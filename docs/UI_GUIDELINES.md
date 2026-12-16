@@ -24,3 +24,9 @@
 - Use inline validation feedback and saved-change notifications. Keep model, voice, brand, product and prompt forms in their existing library or administration context.
 - Show catalog connection, approved source, column mapping, and saved preview in workflow order. Preserve the connection during mapping without refilling the password field.
 - Presets populate editable common fields and compatible technical defaults. Keep security-sensitive input fields blank on validation errors.
+- **Self-Explanatory Configuration Rules**:
+  - Every technical field must include concise help text with recommended defaults, practical examples, and supported min/max limits.
+  - Clearly label required (`*`) vs. `(Optional)` fields and collapse Advanced Settings by default (`<details>`).
+  - Provide searchable dropdowns (local Select2) wherever supported values are known, plus verified official documentation and API key creation links.
+  - Provide smart presets and a **Reset to Recommended Defaults** button (with confirmation) that never overwrites saved settings without user action.
+  - Explain pricing units (per 1M tokens, per 1K characters, per request), budget limits, and expected API costs in plain language, with step-by-step setup guidance.

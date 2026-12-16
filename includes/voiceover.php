@@ -138,7 +138,11 @@ function reconcile_interrupted_voiceovers(PDO $db, int $adminId): void
     }
     foreach ($files as $file) {
         if (is_string($file) && preg_match('/\A[a-f0-9]{32}\.(wav|mp3)\z/', $file)) {
-            $path = voiceover_directory() . '/' . $file;
+            try {
+                $path = voiceover_directory() . '/' . $file;
+            } catch (InvalidArgumentException $error) {
+                return;
+            }
             if (is_file($path)) @unlink($path);
             if (is_file($path . '.tmp')) @unlink($path . '.tmp');
         }

@@ -27,8 +27,15 @@ CreativeOps Studio is a private Core PHP workspace for AI-assisted marketing vid
 - Generate an editable voiceover and timed scenes. The administrator controls the campaign type, objective, audience, language, tone, duration, optional catalog products, key message, benefits, call to action and additional instructions. Hindi, English and natural Hinglish are available. The duration and call to action initially come from saved defaults.
 - Optional active templates must match the campaign category. Use `{{business_name}}`, `{{campaign_objective}}`, `{{target_audience}}`, `{{products}}`, `{{language}}`, `{{duration}}`, `{{benefits}}` and `{{call_to_action}}` in template instructions. Studio substitutes the campaign values before the request. The template editor lists every placeholder.
 
+## Phases 3.2–3.3 Voiceover and Scene Media
+
+- Turn a saved script version or manual narration into an explicitly approved voiceover. Keep previous audio and budget history when generating a new version.
+- Build editable scenes from a storyboard or manual narration. Keep scene order, timing, related product references, selected voiceover, media choices, trim, fit and approvals available when the campaign is reopened.
+- Offer product galleries, uploaded assets, approved reusable media, and Pixabay search from the scene picker. Use simple keyword and orientation preferences to guide manual selection. Preserve source and license information and keep stock distinct from real product photographs. [Pixabay API](https://pixabay.com/api/docs/) · [Content License](https://pixabay.com/service/license-summary/)
+- Store binary assets outside public document roots. Stream selected files to validated private storage, enforce byte and disk quotas, and serve files through owner-authorized endpoints. Keep the product catalog SELECT-only.
+
 ## Later Phases
 
 - Reuse the same DNS, public-address and TLS protections for future provider and media adapters. [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
-- Implement voice synthesis, authorized stock downloads, private media storage and persisted video projects.
+- Build an FFmpeg render manifest from the saved scene order, selected voiceover, media references, trims and crop or fit preferences.
 - Implement FFmpeg queue workers, cleanup and scheduled rendering appropriate for cPanel hosting with approximately 1 GB RAM and 1 CPU. Poster Studio, standalone Caption Studio and social publishing are outside Phase 2.1.

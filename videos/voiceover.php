@@ -46,10 +46,7 @@ try {
             http_response_code(409);
             throw new InvalidArgumentException('This approval expired or was already used. Review a new estimate before generating.');
         }
-        $directory = voiceover_directory();
-        if ((!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) || !is_writable($directory)) {
-            throw new InvalidArgumentException('The server’s private audio storage is unavailable.');
-        }
+        $directory = voiceover_directory(true);
         reconcile_interrupted_voiceovers($db, $adminId);
         $db->beginTransaction();
         $budget = lock_api_budget($db);

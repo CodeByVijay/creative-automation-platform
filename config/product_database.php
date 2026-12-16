@@ -727,6 +727,7 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
                 break;
             }
         }
+        $productImage = $item['image'] ?? '';
         $variants = [];
         if ($variantTable !== null && !empty($byTable[$variantTable])) {
             foreach ($byTable[$variantTable] as $vRow) {
@@ -803,11 +804,12 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
             unset($gItem['_order']);
             $dedupedGallery[] = $gItem;
         }
-        // Include fallback scalar image if mapped on a different table than media_url
+        $item['product_gallery'] = $dedupedGallery;
+        // Include fallback scalar image if mapped on a different table than media_url.
         if (!empty($item['image']) && !isset($seenUrls[(string) $item['image']])) {
             $u = (string) $item['image'];
             $seenUrls[$u] = true;
-            $dedupedGallery[] = [
+            $fallback = [
                 'id' => null,
                 'url' => $u,
                 'is_primary' => empty($dedupedGallery),
@@ -815,8 +817,10 @@ function product_catalog_multi(PDO $productDb, array $source, int $limit = 50, a
                 'alt' => '',
                 'type' => 'image',
             ];
+            $dedupedGallery[] = $fallback;
+            if ($productImage !== '') $item['product_gallery'][] = $fallback;
         }
-        // Include variant images
+        // Include variant images in the Product Library gallery.
         foreach ($variants as $v) {
             $u = trim((string) ($v['image'] ?? ''));
             if ($u !== '' && !isset($seenUrls[$u])) {

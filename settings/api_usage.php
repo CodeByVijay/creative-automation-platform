@@ -15,6 +15,15 @@ $query = $db->prepare('SELECT u.*, p.name AS provider, COALESCE(v.model_code,m.n
     LEFT JOIN voiceover_generations v ON v.usage_id=u.id ORDER BY u.id DESC LIMIT 100');
 $query->execute();
 $requests = $query->fetchAll(PDO::FETCH_ASSOC);
+$query = $db->prepare('SELECT u.action,u.status,u.bytes,u.diagnostic,u.created_at,p.name AS provider
+    FROM media_usage_logs u LEFT JOIN api_providers p ON p.id=u.provider_id ORDER BY u.id DESC LIMIT 100');
+$query->execute();
+$mediaRequests = $query->fetchAll(PDO::FETCH_ASSOC);
+$query = $db->prepare('SELECT action,status,COUNT(*) AS total,SUM(bytes) AS bytes FROM media_usage_logs
+    WHERE created_at>=? GROUP BY action,status ORDER BY action,status');
+$query->execute([$month->format('Y-m-d H:i:s')]);
+$mediaTotals = $query->fetchAll(PDO::FETCH_ASSOC);
+$mediaLabels = ['search' => 'Stock search', 'cache_hit' => 'Search cache hit', 'download' => 'Media download', 'reuse' => 'Media reuse'];
 $pageTitle = 'API Usage & Costs';
 $activePage = 'set_usage';
 include __DIR__ . '/../includes/header.php';
@@ -46,6 +55,32 @@ include __DIR__ . '/../includes/header.php';
                         · <?= (int) $request['prompt_tokens'] ?> input / <?= (int) $request['output_tokens'] ?> output tokens
                     <?php endif; ?>
                 </div>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+<div class="co-card mt-3">
+    <div class="co-card-header flex-wrap gap-2">
+        <h2 class="h6 mb-0">Stock and Media Activity</h2>
+        <span class="small text-muted">Requests and transferred bytes</span>
+    </div>
+    <div class="co-card-body">
+        <?php if (!$mediaRequests): ?><p class="mb-0 text-muted">No media activity recorded.</p><?php endif; ?>
+        <?php if ($mediaTotals): ?>
+            <ul class="list-unstyled d-flex flex-wrap gap-2 small">
+                <?php foreach ($mediaTotals as $entry): ?>
+                    <li class="border rounded px-2 py-1"><?= e($mediaLabels[$entry['action']] . ' · ' . ucfirst($entry['status'])) ?>
+                        <?= (int) $entry['total'] ?><?= $entry['bytes'] ? ' · ' . number_format($entry['bytes'] / 1048576, 2) . ' MiB' : '' ?></li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+        <?php foreach ($mediaRequests as $entry): ?>
+            <div class="border-bottom py-2 small text-break">
+                <strong><?= e($mediaLabels[$entry['action']]) ?></strong>
+                · <?= e($entry['provider'] ?? 'Studio media') ?> · <?= e(ucfirst($entry['status'])) ?>
+                · <?= e($entry['created_at']) ?> UTC
+                <?php if ($entry['bytes']): ?> · <?= number_format($entry['bytes'] / 1024, 0) ?> KiB<?php endif; ?>
+                <?php if ($entry['diagnostic']): ?> · <?= e($entry['diagnostic']) ?><?php endif; ?>
             </div>
         <?php endforeach; ?>
     </div>

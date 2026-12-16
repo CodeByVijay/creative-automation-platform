@@ -180,6 +180,9 @@ function read_generated_storyboard(array $response, int $duration, int $minimumS
             $item[$field] = trim($text);
         }
         $total += $seconds;
+        $keywords = $scene['keywords'] ?? $scene['media_keywords'] ?? '';
+        if (is_array($keywords)) $keywords = implode(', ', array_filter($keywords, 'is_string'));
+        if (is_string($keywords) && $keywords !== '') $item['keywords'] = mb_substr(trim($keywords), 0, 255, 'UTF-8');
         $storyboard[] = $item;
     }
     if ($total !== $duration) {

@@ -157,6 +157,20 @@ settings_alert($error);
                 <form class="row g-3" method="post">
                     <?php csrf_field(); ?>
                     <input type="hidden" name="id" value="<?= $id ?>">
+                    <div class="col-12 p-3 rounded-3 bg-light border">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                            <label class="form-label small fw-semibold mb-0" for="templatePreset">Quick-Start Template Preset (Optional)</label>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="resetTemplatePresetBtn">Reset to Sample</button>
+                        </div>
+                        <select class="form-select" id="templatePreset" data-select2="false">
+                            <option value="">-- Choose a preset to prefill sample instructions --</option>
+                            <option value="product_promotion">Product Promotion (Hook -> Benefits -> Offer -> CTA)</option>
+                            <option value="brand_awareness">Brand Awareness (Story -> Trust -> Brand Values -> CTA)</option>
+                            <option value="problem_solution">Problem &amp; Solution (Pain Point -> Product Fix -> CTA)</option>
+                            <option value="festival">Festival Campaign (Festive Greeting -> Featured Products -> CTA)</option>
+                        </select>
+                        <div class="form-text">Fills editable instructions using Studio placeholders without overwriting saved templates.</div>
+                    </div>
                     <?php
                     settings_input('name', 'Template Name *', $template['name'], 'text', 'maxlength="120" required placeholder="e.g., 35s Fresh Produce Reel"');
                     settings_select('campaign_type', 'Campaign Category *', $template['campaign_type'], $types);
@@ -187,4 +201,50 @@ settings_alert($error);
         </div>
     </div>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var presetSelect = document.getElementById('templatePreset');
+    var resetBtn = document.getElementById('resetTemplatePresetBtn');
+    var samples = {
+        product_promotion: {
+            name: 'Product Promotion — {{duration}}s Reel',
+            campaign_type: 'product_promotion',
+            instructions: 'Create a {{duration}}-second {{language}} marketing video for {{business_name}} targeting {{target_audience}}.\nHighlight these products: {{products}}.\nKey benefits: {{benefits}}.\nStructure: 3s attention hook, 2-3 product highlight scenes, and close with "{{call_to_action}}".'
+        },
+        brand_awareness: {
+            name: 'Brand Story — {{duration}}s',
+            campaign_type: 'brand_awareness',
+            instructions: 'Write a warm {{duration}}-second {{language}} brand story for {{business_name}}.\nGoal: {{campaign_objective}} for {{target_audience}}.\nWeave in {{benefits}} naturally and end with "{{call_to_action}}".'
+        },
+        problem_solution: {
+            name: 'Problem & Solution — {{duration}}s',
+            campaign_type: 'problem_solution',
+            instructions: 'Open with a relatable everyday problem faced by {{target_audience}}.\nIntroduce {{products}} from {{business_name}} as the simple solution.\nKeep it {{duration}} seconds in {{language}}, emphasizing {{benefits}}, and finish with "{{call_to_action}}".'
+        },
+        festival: {
+            name: 'Festival Special — {{duration}}s',
+            campaign_type: 'festival',
+            instructions: 'Create an upbeat {{duration}}-second {{language}} festive campaign for {{business_name}}.\nFeature {{products}} and {{benefits}} for {{target_audience}}.\nEnd with a clear "{{call_to_action}}".'
+        }
+    };
+    function applySample() {
+        var s = samples[presetSelect.value];
+        if (!s) return;
+        if (!document.getElementById('name').value) document.getElementById('name').value = s.name;
+        document.getElementById('campaign_type').value = s.campaign_type;
+        document.getElementById('instructions').value = s.instructions;
+    }
+    if (presetSelect) presetSelect.addEventListener('change', applySample);
+    if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+            var key = presetSelect.value || 'product_promotion';
+            if (confirm('Replace the instructions box with the sample template? Click Save Template to persist.')) {
+                presetSelect.value = key;
+                document.getElementById('campaign_type').value = samples[key].campaign_type;
+                document.getElementById('instructions').value = samples[key].instructions;
+            }
+        });
+    }
+});
+</script>
 <?php include __DIR__ . '/../includes/footer.php'; ?>
